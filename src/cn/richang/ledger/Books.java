@@ -1,0 +1,261 @@
+package cn.richang.ledger;
+
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.*;
+import org.json.*;
+import java.time.LocalDate;
+import java.math.BigDecimal;
+
+final class Books extends SQLiteOpenHelper {
+    private static Books shared;
+    static synchronized Books get(Context context) {
+        if (shared == null) shared = new Books(context.getApplicationContext());
+        return shared;
+    }
+    private Books(Context context) { super(context, "daily.db", null, 8); }
+    private void createSortTable(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE category_order(kind TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(kind,name))");
+        for(String op:new String[]{"INSERT","UPDATE","DELETE"})
+            db.execSQL("CREATE TRIGGER revision_order_"+op+" AFTER "+op+" ON category_order BEGIN UPDATE backup_revision SET value=value+1; END");
+    }
+    private void createEditorTables(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE editor_draft(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL)");
+        db.execSQL("CREATE TABLE pins(kind TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(kind,name))");
+        for(String op:new String[]{"INSERT","UPDATE","DELETE"})
+            db.execSQL("CREATE TRIGGER revision_pins_"+op+" AFTER "+op+" ON pins BEGIN UPDATE backup_revision SET value=value+1; END");
+    }
+    private ContentValues deleted;
+    private void createRevision(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE backup_revision(value INTEGER NOT NULL)");
+        db.execSQL("INSERT INTO backup_revision VALUES(0)");
+        for(String table:new String[]{"entries","category_list","hidden_categories","note_history"}){
+            for(String op:new String[]{"INSERT","UPDATE","DELETE"})
+                db.execSQL("CREATE TRIGGER revision_"+table+"_"+op+" AFTER "+op+" ON "+table+" BEGIN UPDATE backup_revision SET value=value+1; END");
+        }
+    }
+    private void createTransferSchema(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE hidden_categories(kind TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(kind,name))");
+        db.execSQL("ALTER TABLE entries ADD COLUMN uid TEXT");
+        db.execSQL("UPDATE entries SET uid=lower(hex(randomblob(16)))");
+        db.execSQL("CREATE UNIQUE INDEX entry_uid ON entries(uid)");
+        db.execSQL("CREATE TRIGGER assign_entry_uid AFTER INSERT ON entries WHEN new.uid IS NULL BEGIN UPDATE entries SET uid=lower(hex(randomblob(16))) WHERE id=new.id; END");
+    }
+    private void createCategoryList(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE category_list(kind TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(kind,name))");
+    }
+    private void createNoteHistory(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE note_history(seq INTEGER PRIMARY KEY, note TEXT NOT NULL UNIQUE)");
+    }
+    @Override public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents>0), note TEXT NOT NULL, tag TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE INDEX entry_date ON entries(day)");
+        createNoteHistory(db);
+        createCategoryList(db);
+        createTransferSchema(db);
+        createRevision(db);
+        createEditorTables(db);
+        createSortTable(db);
+    }
+    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN tag TEXT NOT NULL DEFAULT ''");
+        if (oldVersion < 3) createNoteHistory(db);
+        if (oldVersion < 4) {
+            createCategoryList(db);
+            db.execSQL("INSERT INTO category_list(kind,name) SELECT DISTINCT kind,category FROM entries");
+        }
+        if(oldVersion<5)createTransferSchema(db);
+        if(oldVersion<6 && newVersion>=6)createRevision(db);
+        if(oldVersion<7 && newVersion>=7)createEditorTables(db);
+        if(oldVersion<8 && newVersion>=8)createSortTable(db);
+    }
+    static String group(String category) {
+        switch(category) {
+            case "早餐": case "午餐": case "晚餐": return "餐饮";
+            default: return category;
+        }
+    }
+    long save(JSONObject data) throws Exception {
+        String day = data.getString("day");
+        if (!LocalDate.parse(day).toString().equals(day) || day.length()!=10) throw new IllegalArgumentException();
+        String kind = data.getString("kind"), category = data.getString("category").trim(), note = data.getString("note").trim();
+        long cents = data.getLong("cents");
+        if ((!kind.equals("out") && !kind.equals("in")) || category.isEmpty() || category.length()>16 ||
+                note.length()>300 || cents<=0 || cents>99999999999L) throw new IllegalArgumentException();
+        ContentValues values = new ContentValues();
+        values.put("day",day); values.put("kind",kind); values.put("category",category);
+        values.put("cents",cents); values.put("note",note);
+        long id = data.optLong("id",0);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (id == 0) id=db.insertOrThrow("entries", null, values);
+            else if (db.update("entries", values, "id=?",new String[]{Long.toString(id)})!=1) throw new IllegalArgumentException();
+            if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
+            db.execSQL("DELETE FROM editor_draft");
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return id;
+    }
+    void draft(String data){
+        if(data.isEmpty())getWritableDatabase().execSQL("DELETE FROM editor_draft");
+        else getWritableDatabase().execSQL("INSERT OR REPLACE INTO editor_draft(id,data) VALUES(1,?)",new Object[]{data});
+    }
+    String draft(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM editor_draft WHERE id=1",null)){
+            return c.moveToFirst()?c.getString(0):"";
+        }
+    }
+    JSONArray byId(long id)throws JSONException{return queryEntries("id=?",new String[]{Long.toString(id),""});}
+    JSONArray recentNotes(String query,int limit) {
+        JSONArray result = new JSONArray();
+        try (Cursor c=getReadableDatabase().rawQuery(
+                "SELECT note FROM note_history WHERE instr(lower(note),lower(?))>0 ORDER BY seq DESC LIMIT ?",
+                new String[]{query,Integer.toString(Math.max(1,limit))})) {
+            while(c.moveToNext())result.put(c.getString(0));
+        }
+        return result;
+    }
+    JSONArray entries(String period, String search) throws JSONException {
+        return queryEntries("day LIKE ?",new String[]{period+"%",search});
+    }
+    JSONArray range(String start,String end,String search) throws JSONException {
+        return queryEntries("day BETWEEN ? AND ?",new String[]{start,end,search});
+    }
+    private JSONArray queryEntries(String condition,String[] args) throws JSONException {
+        JSONArray result = new JSONArray();
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id, day, kind, category, cents, note, tag,uid FROM entries WHERE "+condition+" AND instr(lower(note),lower(?))>0 ORDER BY day DESC,id DESC",args)) {
+            while(cursor.moveToNext()) {
+                String category = cursor.getString(3);
+                result.put(new JSONObject().put("id",cursor.getLong(0)).put("day",cursor.getString(1))
+                        .put("kind",cursor.getString(2)).put("category",category).put("group","out".equals(cursor.getString(2))?group(category):category)
+                        .put("cents",cursor.getLong(4)).put("note",cursor.getString(5)).put("tag",cursor.getString(6)).put("uid",cursor.getString(7)));
+            }
+        }
+        return result;
+    }
+    JSONArray monthlyTotals() throws JSONException {
+        JSONArray months = new JSONArray();
+        String sql = "SELECT substr(day,1,7), SUM(CASE WHEN kind='in' THEN cents ELSE 0 END), "
+                + "SUM(CASE WHEN kind='out' THEN cents ELSE 0 END) FROM entries GROUP BY substr(day,1,7) ORDER BY 1 DESC";
+        try (Cursor c = getReadableDatabase().rawQuery(sql, null)) {
+            while (c.moveToNext()) months.put(new JSONObject().put("month", c.getString(0))
+                    .put("income", c.getLong(1)).put("expense", c.getLong(2)));
+        }
+        return months;
+    }
+    JSONArray categories(String kind) {
+        return categoryNames("category_list",kind);
+    }
+    JSONArray hidden(String kind) {
+        return categoryNames("hidden_categories",kind);
+    }
+    JSONArray pins(String kind){return categoryNames("pins",kind);}
+    JSONArray order(String kind){return categoryNames("category_order",kind);}
+    void reorder(String kind,JSONArray names,String moved,boolean pinned)throws JSONException{
+        if(!("out".equals(kind)||"in".equals(kind)))throw new IllegalArgumentException();
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            boolean found=false;
+            for(int i=0;i<names.length();i++){
+                String name=names.getString(i);
+                if(name.isEmpty()||name.length()>16)throw new IllegalArgumentException();
+                if(name.equals(moved))found=true;
+                db.execSQL("INSERT OR REPLACE INTO category_order(kind,name) VALUES(?,?)",new Object[]{kind,name});
+            }
+            if(!found)throw new IllegalArgumentException();
+            pin(kind,moved,pinned);
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
+    void pin(String kind,String name,boolean pinned){
+        if(pinned)getWritableDatabase().execSQL("INSERT OR IGNORE INTO pins(kind,name) VALUES(?,?)",new Object[]{kind,name});
+        else getWritableDatabase().delete("pins","kind=? AND name=?",new String[]{kind,name});
+    }
+    boolean hide(String kind,String name,boolean hide) {
+        if (!("in".equals(kind)||"out".equals(kind))||name.isEmpty()||name.length()>16)return false;
+        SQLiteDatabase db=getWritableDatabase();
+        if(hide)db.execSQL("INSERT OR IGNORE INTO hidden_categories(kind,name) VALUES(?,?)",new Object[]{kind,name});
+        else if ("out".equals(kind) && "餐饮".equals(name)) {
+            // Restoring the parent needs one selectable meal. Keep the user's other hidden meals.
+            db.delete("hidden_categories", "kind='out' AND (name='餐饮' OR (name='早餐' AND " +
+                    "(SELECT COUNT(*) FROM hidden_categories WHERE kind='out' AND name IN ('早餐','午餐','晚餐'))=3))", null);
+        } else if ("out".equals(kind) && "餐饮".equals(group(name))) {
+            db.delete("hidden_categories","kind='out' AND name IN (?, '餐饮')",new String[]{name});
+        } else db.delete("hidden_categories","kind=? AND name=?",new String[]{kind,name});
+        return true;
+    }
+    private JSONArray categoryNames(String table,String kind) {
+        JSONArray list = new JSONArray();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM "+table+" WHERE kind=? ORDER BY rowid",new String[]{kind})) {
+            while(c.moveToNext()) list.put(c.getString(0));
+        }
+        return list;
+    }
+    synchronized boolean remove(long id) {
+        SQLiteDatabase db=getWritableDatabase();
+        String[] args={Long.toString(id)};
+        ContentValues record=new ContentValues();
+        db.beginTransaction();
+        try(Cursor c=db.rawQuery("SELECT * FROM entries WHERE id=?",args)){
+            if(!c.moveToFirst())return false;
+            android.database.DatabaseUtils.cursorRowToContentValues(c,record);
+            if(db.delete("entries","id=?",args)!=1)return false;
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        deleted=record;
+        return true;
+    }
+    synchronized boolean undo(long id) {
+        if(deleted==null||deleted.getAsLong("id")!=id)return false;
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try(Cursor c=db.rawQuery("SELECT id,uid FROM entries WHERE id=? OR uid=?",
+                new String[]{Long.toString(id),deleted.getAsString("uid")})){
+            ContentValues copy=new ContentValues(deleted);
+            boolean restored=false;
+            while(c.moveToNext()){
+                if(c.getLong(0)==id)copy.remove("id");
+                if(deleted.getAsString("uid").equals(c.getString(1)))restored=true;
+            }
+            if(!restored)db.insertOrThrow("entries",null,copy);
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        deleted=null;
+        return true;
+    }
+    boolean changeCategory(String kind,String from,String to) {
+        if (!("in".equals(kind)||"out".equals(kind)) || to.length()>16 || (to.isEmpty() && from.isEmpty())) return false;
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!to.isEmpty()) {
+                ContentValues values=new ContentValues();
+                values.put("kind",kind); values.put("name",to);
+                db.insertOrThrow("category_list",null,values);
+            }
+            if (!from.isEmpty()) {
+                String[] key={kind,from};
+                if(db.delete("category_list","kind=? AND name=?",key)!=1)return false;
+                if(!to.isEmpty()) {
+                    ContentValues values=new ContentValues();
+                    values.put("category",to);
+                    db.update("entries",values,"kind=? AND category=?",key);
+                    db.execSQL("UPDATE pins SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
+                    db.execSQL("UPDATE OR REPLACE category_order SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
+                }
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } catch(SQLiteConstraintException ex) {
+            return false;
+        } finally {
+            db.endTransaction();
+        }
+    }
+    static String money(long cents) { return "¥" + BigDecimal.valueOf(cents,2).toPlainString(); }
+}

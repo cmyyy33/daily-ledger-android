@@ -1,0 +1,13 @@
+.build/
+ios/
+*.zip
+*.p12
+*.jks
+*.keystore
+*.pass
+*.ledger
+*.db
+*.db-*
+local.properties
+.env
+.env.*

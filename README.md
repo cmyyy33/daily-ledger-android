@@ -4,7 +4,15 @@
 
 ## 下载与安装
 
-请前往本仓库的 [Releases 页面](https://github.com/cmyyy33/daily-ledger-android/releases) 下载最新版本的 `日常账本.apk`（可对照同页面的 `SHA256SUMS.txt` 校验文件完整性），在安卓手机上打开并按系统提示安装。已安装原签名版本的用户可直接覆盖更新。
+[下载 v1.13 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.13/daily-ledger-v1.13.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.13/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
+
+在安卓手机上打开下载的 APK 即可安装。已安装 v1.12 的用户可直接覆盖更新，保留原有账目。
+
+## v1.13 更新
+
+- 月度预算同步显示在首页和桌面小组件，可以查看剩余额度或超支金额。
+- 备注和分类支持跨时段搜索，汇率换算结果可一键带入记账。
+- 界面跟随系统切换深浅色，恢复备份时可以选择合并或覆盖。
 
 ## 功能
 
@@ -16,14 +24,10 @@
 - **汇率计算器**：支持离线缓存换算与联网检查每日参考汇率，换算结果可一键带入记账页。
 - **备份与导出**：支持自动/手动备份完整账本（`.ledger`），导入时可选「合并导入」或「覆盖恢复」，并支持按筛选范围导出 CSV 明细（保存至 `Download/日常账本`）。
 
-## 界面预览
-
-> 建议在此处补充 3–4 张真机截图（例如明细首页、记账键盘、图表分析、桌面小组件），放在 `docs/screenshots/` 目录后引用。
-
 ## 隐私与数据格式说明
 
 - **完全离线记账**：应用无账号体系、无统计 SDK、不上传任何账目数据。唯一会触发联网的功能是「汇率计算器」向 `https://open.er-api.com/v6/latest/USD` 拉取公开参考汇率。
-- **开放备份格式（`.ledger`）**：采用 UTF-8 编码的 JSON Lines 文本格式，第一行为格式头与版本号，随后每行一条记录（`entry` / `category` / `hidden` / `pin` / `order` / `note` / `setting`），末行为全文件 SHA-256 校验摘要，便于长期存档或自行编写脚本迁移。
+- **开放备份格式（`.ledger`）**：采用 UTF-8 编码的 JSON Lines 文本格式，第一行为格式头与版本号，随后每行一条记录（`entry` / `category` / `hidden` / `pin` / `order` / `note` / `setting`），末行为数据记录的 SHA-256 校验摘要，便于长期存档或自行编写脚本迁移。
 
 ## 本地构建与测试
 
@@ -40,6 +44,10 @@ python3 -X utf8 build.py
 ```bash
 node --test tests/model.test.mjs
 ```
+
+## 版本发布约定
+
+每次正式发布时，同步更新 `main` 的安卓源码、版本号和根目录 APK，并在本页更新版本说明、安装包链接及校验文件链接。发布完成后核对标签源码与主分支，确认根目录 APK 和 Release 附件的 SHA-256 一致。
 
 ## 开源协议
 

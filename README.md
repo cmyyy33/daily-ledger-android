@@ -1,18 +1,16 @@
 # 日常账本
 
-一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.13，支持 Android 8.0 及以上，安装包仅约 200 KB。
+一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.13.1，支持 Android 8.0 及以上，安装包仅约 200 KB。
 
 ## 下载与安装
 
-[下载 v1.13 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.13/daily-ledger-v1.13.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.13/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
+[下载 v1.13.1 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.13.1/daily-ledger-v1.13.1.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.13.1/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
 
-在安卓手机上打开下载的 APK 即可安装。已安装 v1.12 的用户可直接覆盖更新，保留原有账目。
+在安卓手机上打开 APK 即可安装。已安装原签名版本的用户可直接覆盖更新。
 
-## v1.13 更新
+## v1.13.1 更新
 
-- 月度预算同步显示在首页和桌面小组件，可以查看剩余额度或超支金额。
-- 备注和分类支持跨时段搜索，汇率换算结果可一键带入记账。
-- 界面跟随系统切换深浅色，恢复备份时可以选择合并或覆盖。
+修复部分安卓手机点开桌面图标后立即退出的问题。可直接覆盖安装 v1.13，沿用原有账本。
 
 ## 功能
 

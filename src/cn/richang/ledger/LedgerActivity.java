@@ -43,7 +43,6 @@ public class LedgerActivity extends Activity {
             pendingReplace=state.getBoolean("pendingReplace",false);
         }
         pendingAdd=ADD.equals(getIntent().getAction());
-        applySystemBars(getResources().getConfiguration());
         screen=new WebView(this);
         sounds=new UiSounds(this);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -58,6 +57,7 @@ public class LedgerActivity extends Activity {
         screen.setWebChromeClient(new WebChromeClient());
         screen.addJavascriptInterface(new Bridge(),"Ledger");
         setContentView(screen);
+        applySystemBars(getResources().getConfiguration());
         screen.loadUrl("file:///android_asset/index.html");
         if(Build.VERSION.SDK_INT>=33){
             backCallback=this::handleBackNavigation;
@@ -70,7 +70,7 @@ public class LedgerActivity extends Activity {
         getWindow().setStatusBarColor(Color.parseColor(dark?"#2C2618":"#F8DC66"));
         getWindow().setNavigationBarColor(Color.parseColor(dark?"#151517":"#FFFFFF"));
         if(Build.VERSION.SDK_INT>=30){
-            WindowInsetsController controller=getWindow().getInsetsController();
+            WindowInsetsController controller=getWindow().getDecorView().getWindowInsetsController();
             if(controller!=null){
                 int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                 controller.setSystemBarsAppearance(dark?0:flags,flags);

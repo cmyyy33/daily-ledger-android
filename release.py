@@ -130,6 +130,8 @@ def complete(tmp, version, verify_only):
     v, code = manifest(git("show", "origin/main:AndroidManifest.xml"))
     require(version == v, "远端 main 已经是其他版本，停止发布")
     git("diff", "--exit-code", commit, "origin/main", "--", "AndroidManifest.xml", "src", "assets", "res")
+    if git("ls-tree", "--name-only", commit, "--", APK):
+        git("diff", "--exit-code", commit, "origin/main", "--", APK)
     main_bytes = subprocess.check_output(["git","show","origin/main:"+APK], cwd=ROOT)
     doc = git("show", "origin/main:README.md")
     name = f"daily-ledger-{tag}.apk"
@@ -154,7 +156,11 @@ def complete(tmp, version, verify_only):
         inspect(apk, version, code)
         checksum = tmp/"SHA256SUMS.txt"
         checksum.write_bytes((hashlib.sha256(main_bytes).hexdigest()+"  "+name+"\n").encode())
-        run("gh","release","upload",tag,apk,checksum,"-R",REPO,"--clobber")
+        uploaded = json.loads(output("gh","release","view",tag,"-R",REPO,"--json","assets"))["assets"]
+        names = {asset["name"] for asset in uploaded}
+        missing = [file for file in (apk,checksum) if file.name not in names]
+        if missing:
+            run("gh","release","upload",tag,*missing,"-R",REPO)
         verify_assets(tmp/"draft",tag,main_bytes,code)
         run("gh","release","edit",tag,"-R",REPO,"--draft=false","--latest")
     info = json.loads(output(*query))

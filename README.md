@@ -45,9 +45,19 @@ python3 -X utf8 build.py
 node --test tests/model.test.mjs
 ```
 
-## 版本发布约定
+## 发布新版本
 
-每次正式发布时，同步更新 `main` 的安卓源码、版本号和根目录 APK，并在本页更新版本说明、安装包链接及校验文件链接。发布完成后核对标签源码与主分支，确认根目录 APK 和 Release 附件的 SHA-256 一致。
+在保存原签名的电脑上，将新版源码提交到本地 `main`。安装并登录 GitHub CLI（`gh auth login`），确保账号可向本仓库推送。下面以 1.14 为例，把版本号和更新说明换成本次内容即可。
+
+```powershell
+python -X utf8 release.py 1.14 --notes "本版的主要变化"
+```
+
+脚本在临时目录运行测试、更新版本号与 README 并签名构建。签名证书、包名和版本核对通过后，一次推送主分支和版本标签，将同一 APK 与 SHA256SUMS.txt 上传到 Release 草稿。草稿附件校验通过才公开，公开后会重新下载附件，与远端 main 的根目录 APK 逐字节比对。
+
+- 较长的说明可用 `--notes-file 更新说明.md`。本地原签名文件位于 `.build/personal.p12` 和 `.build/personal.pass`。
+- 在发布命令后加 `--dry-run` 可以试构建，不会写入远端。加 `--verify-only` 可以单独核对当前已发布版本。
+- 如果推送后上传中断，重跑同一版本即可继续。已公开的版本只做核验。
 
 ## 开源协议
 

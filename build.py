@@ -51,12 +51,14 @@ def main():
     parser = argparse.ArgumentParser(description="Build Daily Ledger Android APK")
     parser.add_argument("--debug", action="store_true", help="Compile DEX in debug mode instead of release mode")
     parser.add_argument("--out", default="dist/日常账本.apk", help="Output APK path (default: dist/日常账本.apk)")
+    parser.add_argument("--local-inputs", type=Path, help="Existing local .build directory containing release signing files and optional SDK tools")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent
     os.chdir(root)
     build = root / ".build"
-    tools, platform = resolve_sdk_paths(root, build)
+    inputs = args.local_inputs.resolve() if args.local_inputs else build
+    tools, platform = resolve_sdk_paths(root, inputs)
 
     work = build / "package"
     if work.exists():
@@ -92,7 +94,11 @@ def main():
 
     ks_env = os.environ.get("SIGNING_KEYSTORE")
     pw_env = os.environ.get("SIGNING_PASSWORD")
-    if ks_env and pw_env:
+    if args.local_inputs:
+        key, secret = inputs / "personal.p12", inputs / "personal.pass"
+        if not key.is_file() or not secret.is_file():
+            raise SystemExit("缺少原签名文件，请检查 --local-inputs")
+    elif ks_env and pw_env:
         key = Path(ks_env)
         secret = work / "ci.pass"
         secret.write_text(pw_env, encoding="utf-8")

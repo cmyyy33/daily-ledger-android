@@ -4,7 +4,7 @@ const baseCats={out:['早餐','午餐','晚餐','购物','日用','交通','蔬�
 let tab='detail',scale='month',date=localISO(),edit=null,kind='out',category='',rows=[];
 const len=()=>({year:4,month:7,day:10}[scale]);
 const period=()=>date.slice(0,len());
-let selectedRange=null,explicitDateFilter=false;
+let selectedRange=null,explicitDateFilter=false,searchAll=false,searchTimer=null,restoreMode='merge',pendingReplaceAction=null;
 function clearDateFilter(){
     selectedRange=null;explicitDateFilter=false;scale='month';date=localISO();homeScroll=0;draw();window.scrollTo(0,0);
 }
@@ -15,12 +15,43 @@ function detailBounds(){
     if(scale==='month')return [p+'-01',p+'-'+new Date(Number(p.slice(0,4)),Number(p.slice(5)),0).getDate()];
     return [p,p];
 }
+function activeBounds(){
+    return searchAll && $('search').value.trim() ? ['',''] : detailBounds();
+}
 const show=(id,visible)=>{$(id).hidden=!visible};
 const el=(tag,cls,content)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(content!==undefined)n.textContent=content;return n};
 function notice(message){$('toast').textContent=message;show('toast',true);clearTimeout(notice.timer);notice.timer=setTimeout(()=>show('toast',false),1800)}
 function selectTab(next){
     if(next==='chart'&&tab==='detail'){chart.linked=true;chart.group=null;chart.expanded=false;chart.anchor=date}
     tab=next;draw();window.scrollTo(0,0);
+}
+function renderBudget(expenseCents){
+    const bar=$('budgetBar');
+    const isMonthView=tab==='detail'&&scale==='month'&&!selectedRange&&!(searchAll&&$('search').value.trim());
+    show('budgetBar',isMonthView);
+    if(!isMonthView)return;
+    const budget=Number(Ledger.monthlyBudget?.()||0);
+    bar.classList.toggle('unset',budget<=0);
+    bar.classList.toggle('over',budget>0&&expenseCents>budget);
+    if(budget<=0){
+        $('budgetLabel').textContent='月度预算';
+        $('budgetValue').textContent='点击设置 ›';
+        $('budgetFill').style.width='0%';
+        return;
+    }
+    const remain=budget-expenseCents;
+    const pct=Math.min(100,Math.round(expenseCents*100/budget));
+    $('budgetLabel').textContent='月预算 ¥'+money(budget)+' · 已用 '+pct+'%';
+    $('budgetValue').textContent=remain>=0?'剩余 ¥'+money(remain):'超支 ¥'+money(-remain);
+    $('budgetFill').style.width=pct+'%';
+}
+function openBudgetDialog(){
+    const current=Number(Ledger.monthlyBudget?.()||0);
+    $('budgetInput').value=current>0?(current/100).toFixed(2).replace(/\.00$/,''):'';
+    $('budgetError').textContent='';
+    show('budgetClear',current>0);
+    $('budgetDialog').showModal();
+    $('budgetInput').focus();
 }
 function draw(){
     const p=period();
@@ -39,13 +70,16 @@ function draw(){
     drawRecords();
 }
 function drawRecords(){
-    const search=$('search').value.trim().toLowerCase();
-    const filtered=search?JSON.parse(Ledger.range(...detailBounds(),$('search').value.trim())):rows;
+    const rawSearch=$('search').value.trim();
+    const search=rawSearch.toLowerCase();
+    const bounds=activeBounds();
+    const filtered=search?JSON.parse(Ledger.range(...bounds,rawSearch)):rows;
     if(!filtered){notice('读取明细失败');return}
     const summary=totals(filtered);
     for(const name of ['income','expense','balance'])$(name).textContent=money(summary[name]);
+    renderBudget(totals(rows).expense);
     const host=$('records');host.replaceChildren();
-    $('count').textContent=filtered.length+' 笔';
+    $('count').textContent=(search&&searchAll?'全部时间 · ':'')+filtered.length+' 笔';
     if(selectedRange||explicitDateFilter){
         const bar=el('div','rangeSummary');
         bar.append(el('span','',selectedRange?selectedRange.join(' 至 '):period()),action('导出明细',()=>transferFile('report')),action('清除日期筛选',clearDateFilter));
@@ -53,13 +87,13 @@ function drawRecords(){
     }
     if(!filtered.length){
         const box=el('div','empty');box.style.marginTop='14px';
-        box.append(el('b','',search?'没有匹配的备注':'这段时间还没有账目'),el('span','',search?'试试其他关键词或切换日期':'点下方「记一笔」添加收支'));host.append(box);return;
+        box.append(el('b','',search?'没有匹配的备注或分类':'这段时间还没有账目'),el('span','',search?(searchAll?'试试其他关键词':'试试切换「全部时间」或其他关键词'):'点下方「记一笔」添加收支'));host.append(box);return;
     }
     const groups=new Map();
     for(const r of filtered){if(!groups.has(r.day))groups.set(r.day,[]);groups.get(r.day).push(r)}
     for(const [day,list] of groups){
         const head=el('div','dayHeader'),sum=totals(list);
-        head.append(el('b','',prettyDay(day,false)),el('small','','收 '+money(sum.income)+' · 支 '+money(sum.expense)));
+        head.append(el('b','',prettyDay(day,search&&searchAll)),el('small','','收 '+money(sum.income)+' · 支 '+money(sum.expense)));
         const box=el('div','rows');host.append(head,box);
         for(const row of list){
             const button=el('button','record'),desc=el('span','desc'),incoming=row.kind==='in';
@@ -68,6 +102,10 @@ function drawRecords(){
             bindRecord(button,row);box.append(button);
         }
     }
+}
+function scheduleSearch(){
+    clearTimeout(searchTimer);
+    searchTimer=setTimeout(drawRecords,180);
 }
 function startNew(){if(!$('editor').hidden)return;dismissRowMenu();document.querySelectorAll('dialog[open]').forEach(d=>d.close());openEditor(null)}
 function openEditor(row,repeat=false,draft=null) {
@@ -85,6 +123,15 @@ function openEditor(row,repeat=false,draft=null) {
     finishNote();updateDateLabel();$('formError').textContent='';
     show('remove',!!edit);
     show('subpage',false);show('home',false);show('editor',true);refreshChoices();calcPreview();window.scrollTo(0,0);
+    rememberDraft();
+}
+function openEditorFromFx(cents,noteText){
+    pages.length=0;
+    openEditor(null);
+    $('expression').value=(cents/100).toFixed(2);
+    $('note').value=noteText;
+    replaceAmount=false;
+    calcPreview();
     rememberDraft();
 }
 let lastDraft='';
@@ -105,7 +152,7 @@ function resumeDraft(){
         if(!seed||seed.uid!==d.seed?.uid){Ledger.storeDraft('');return}
     }
     date=d.date;scale=d.scale;selectedRange=d.selectedRange;explicitDateFilter=d.explicitDateFilter;
-    $('search').value=d.search;show('search',!!d.search);homeScroll=d.homeScroll;
+    $('search').value=d.search;show('searchRow',!!d.search);homeScroll=d.homeScroll;
     openEditor(seed,!d.id&&!!seed,d);
 }
 function refreshChoices(){
@@ -229,7 +276,7 @@ function save(){
 }
 function handleBack(){
     if(dismissRowMenu())return true;
-    for(const id of ['filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
+    for(const id of ['confirmReplace','budgetDialog','filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
     if($('dateSheet').open){$('dateSheet').close();return true}
     if(!$('finishNote').hidden){finishNote();return true}
     if(!$('editor').hidden){leaveEditor();return true}
@@ -237,37 +284,98 @@ function handleBack(){
     if(topPage()){popPage();return true}
     if(tab==='chart'&&chart.group!==null){clearGroup();return true}
     if(tab==='chart'){selectTab('detail');return true}
-    if($('search').value){$('search').value='';drawRecords();return true}
+    if($('search').value||!$('searchRow').hidden){$('search').value='';searchAll=false;$('searchScope').textContent='当前时段';$('searchScope').classList.remove('on');show('searchRow',false);drawRecords();return true}
     return false;
 }
 $('detailTab').onclick=()=>selectTab('detail');$('chartTab').onclick=()=>selectTab('chart');
 $('billLink').onclick=()=>pushPage({type:'bills',mode:'month',year:date.slice(0,4)});
 $('fxLink').onclick=()=>pushPage({type:'fx',from:'USD',to:'CNY',amount:'1'});
 $('filterLink').onclick=$('period').onclick=()=>openCalendar('detail');
-$('searchLink').onclick=()=>{show('search',$('search').hidden);if($('search').hidden){$('search').value='';drawRecords()}else $('search').focus()};
-$('newEntry').onclick=startNew;$('search').oninput=drawRecords;
+$('budgetBar').onclick=openBudgetDialog;
+$('searchLink').onclick=()=>{
+    const next=$('searchRow').hidden;
+    show('searchRow',next);
+    if(!next){$('search').value='';searchAll=false;$('searchScope').textContent='当前时段';$('searchScope').classList.remove('on');drawRecords();}
+    else $('search').focus();
+};
+$('searchScope').onclick=()=>{
+    searchAll=!searchAll;
+    $('searchScope').textContent=searchAll?'全部时间':'当前时段';
+    $('searchScope').classList.toggle('on',searchAll);
+    drawRecords();
+};
+$('newEntry').onclick=startNew;$('search').oninput=scheduleSearch;
 $('kinds').onclick=e=>{if(e.target.dataset.kind&&e.target.dataset.kind!==kind){kind=e.target.dataset.kind;category=firstCategory();refreshChoices()}};
 $('restoreCat').onclick=()=>{renderShelf();$('categoryShelf').showModal()};
 $('addCustom').onclick=()=>{$('categoryShelf').close();categoryForm('')};
+$('budgetCancel').onclick=()=>$('budgetDialog').close();
+$('budgetClear').onclick=()=>{
+    if(Ledger.setMonthlyBudget(0)){$('budgetDialog').close();draw();notice('已关闭月度预算')}
+};
+$('budgetForm').onsubmit=e=>{
+    e.preventDefault();
+    const raw=$('budgetInput').value.trim();
+    if(!raw||raw==='0'){
+        if(Ledger.setMonthlyBudget(0)){$('budgetDialog').close();draw();notice('已关闭月度预算')}
+        return;
+    }
+    try{
+        const cents=calculate(raw);
+        if(cents<0)throw Error('预算不能为负数');
+        if(!Ledger.setMonthlyBudget(cents))throw Error('保存预算失败，请重试');
+        $('budgetDialog').close();draw();notice(cents>0?'已设置月预算 ¥'+money(cents):'已关闭月度预算');
+    }catch(err){cue('alert');$('budgetError').textContent=err.message||'请输入有效金额'}
+};
+function updateRestoreMode(mode){
+    restoreMode=mode;
+    for(const b of $('restoreMode').children)b.classList.toggle('on',b.dataset.mode===mode);
+    $('restoreHint').textContent=mode==='replace'
+        ?'清空本机现有账目并完全还原所选备份（用于回滚误操作或换机）。'
+        :'保留本机现有账目，仅补入备份中缺少的记录。';
+    $('restoreHint').classList.toggle('warn',mode==='replace');
+}
+$('restoreMode').onclick=e=>{if(e.target.dataset.mode)updateRestoreMode(e.target.dataset.mode)};
+$('replaceCancel').onclick=()=>{pendingReplaceAction=null;$('confirmReplace').close()};
+$('replaceConfirm').onclick=()=>{
+    const fn=pendingReplaceAction;pendingReplaceAction=null;$('confirmReplace').close();
+    if(fn)fn();
+};
+function runRestore(fn){
+    if(restoreMode==='replace'){
+        pendingReplaceAction=fn;
+        $('confirmReplace').showModal();
+        return;
+    }
+    fn();
+}
 function transferFile(type){
     if(type==='restore'){
+        updateRestoreMode('merge');
         $('filesPanel').close();$('backupList').replaceChildren(el('p','muted','正在读取备份…'));
         $('backupLibrary').showModal();Ledger.transfer('list','','','');return;
     }
-    if(type==='other')$('backupLibrary').close();
-    Ledger.transfer(type,...detailBounds(),$('search').value.trim());
+    if(type==='other'){
+        $('backupLibrary').close();
+        runRestore(()=>Ledger.transfer(restoreMode==='replace'?'other_replace':'other','','',''));
+        return;
+    }
+    Ledger.transfer(type,...activeBounds(),$('search').value.trim());
 }
 function showBackupLibrary(list){
     const host=$('backupList');host.replaceChildren();
     if(!list?.length){host.append(el('p','muted',list?'这里暂未列出备份。重装或换机后，请点「从其他位置导入」，在下载目录的「日常账本」文件夹选择 .ledger 文件。':'无法读取备份列表，可从其他位置导入。'));return}
     for(const file of list){
-        const b=action('',()=>{$('backupLibrary').close();Ledger.importBackup(file.uri)},'fileAction');
+        const b=action('',()=>{
+            $('backupLibrary').close();
+            runRestore(()=>Ledger.importBackup(file.uri,restoreMode==='replace'));
+        },'fileAction');
         b.append(el('span','',file.name),el('small','',file.legacy?'来自旧版备份文件夹 · 点按导入':new Date(file.time).toLocaleString('zh-CN',{hour12:false})+' · 点按导入'));
         host.append(b);
     }
 }
 $('filesLink').onclick=()=>{
-    $('reportScope').textContent=detailBounds().join(' 至 ')+' · '+$('count').textContent;
+    const bounds=activeBounds();
+    $('reportScope').textContent=(bounds[0]?bounds.join(' 至 '):'全部时间')+' · '+$('count').textContent;
     refreshBackupStatus();
     $('filesPanel').showModal();
     requestBackupCheck();

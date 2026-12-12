@@ -114,3 +114,110 @@ input:not([type=date]):not([type=month]),textarea,[contenteditable=true]{-webkit
 .fxInfo{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 4px}
 .fxInfo button{min-height:42px;padding:4px 11px;color:#624d16;background:#fff7d8;border-radius:12px}
 .fxInfo button:disabled{opacity:.6}.fxState:empty{display:none}.fxSource{display:inline-flex;align-items:center;min-height:42px}
+
+/* Monthly budget bar, search scope toggle, restore mode & FX quick-record */
+.budgetBar{display:block;width:100%;margin-top:12px;padding:9px 11px;border-radius:12px;background:#fff4c2;text-align:left}
+.budgetBar.unset{background:#fff6cf}
+.budgetHead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;color:#5a4d24}
+.budgetHead strong{font-size:13px;font-weight:600;color:#2e2816}
+.budgetBar.over .budgetHead strong{color:#a13524}
+.budgetTrack{height:5px;border-radius:99px;background:#e8d68a;overflow:hidden;margin-top:6px}
+.budgetBar.unset .budgetTrack{display:none}
+#budgetFill{display:block;height:100%;background:#4a3f1a;border-radius:99px;transition:width .2s ease}
+.budgetBar.over #budgetFill{background:#b83c28}
+.searchRow{display:flex;align-items:center;gap:6px;margin-top:8px}
+.searchRow #search{margin-top:0;flex:1}
+.scopeToggle{flex:none;border-radius:6px;background:#f4f1e8;color:#574f3b;font-size:12px;padding:9px 10px;white-space:nowrap}
+.scopeToggle.on{background:#333134;color:var(--yellow)}
+.restoreMode{margin:0 auto 6px;width:fit-content}
+.restoreHint{font-size:12px;color:#746b55;text-align:center;margin:4px 0 10px}
+.restoreHint.warn{color:#9a3c28;font-weight:500}
+.confirmBody{padding:22px}
+.confirmBody h2{font-size:18px;font-weight:650;margin:0 0 10px}
+.confirmText{font-size:14px;line-height:1.55;color:#5b5446;margin:0 0 18px}
+.confirmBody footer{justify-content:flex-end}
+.dangerBtn{background:#b83c28!important;color:#fff!important;font-weight:600}
+#budgetForm{padding:22px}
+#budgetInput{width:100%;margin:16px 0 8px;padding:12px;border:1px solid #ded7c7;border-radius:11px}
+#budgetError{color:#94452e;font-size:13px;margin-bottom:10px}
+#budgetForm footer{justify-content:flex-end}
+#budgetClear{margin-right:auto;color:#8e462c}
+.fxRecord{margin-top:10px;width:100%;padding:11px 14px;border-radius:12px;background:#333134;color:var(--yellow);font-size:15px;font-weight:550}
+.fxRecord:disabled{opacity:.42}
+
+/* Dark mode */
+@media (prefers-color-scheme: dark){
+    html{color-scheme:dark;--yellow:#d8b847;--ink:#eceae4;--line:#2b2b2f;--muted:#9b9890}
+    body,#subpage,nav,.entryBottom,.subHeader,.receiptActions,#keypad,#keypad button,.keyDate,.reportCard,.rowMenu,.donut>div,.yearSelect{background:#151517;color:var(--ink)}
+    #detailsHead,.chartHead,#editor header,.receipt .subHeader,.ranking .subHeader,.fx .subHeader{background:#2c2618;color:#f5efd9}
+    .homeTotals small{color:#cbbd8d}
+    .fileLink,#restoreCat{background:#3e351f;color:#f4df8c}
+    .budgetBar,.budgetBar.unset{background:#3a311c}
+    .budgetHead{color:#d7c998}
+    .budgetHead strong{color:#f7e49c}
+    .budgetBar.over .budgetHead strong{color:#ff9482}
+    .budgetTrack{background:#524628}
+    #budgetFill{background:#e5c654}
+    .budgetBar.over #budgetFill{background:#e0624c}
+    .quickLinks button{color:#d8d3c5}
+    .quickLinks i{background:#252218;border-color:#3d3622}
+    .uiGlyph .tint{fill:#9f842c}
+    nav{border-top-color:var(--line)}
+    nav button{color:#9a9790}
+    nav button span{color:#9a9790}
+    nav button .tint{fill:#2b2a27}
+    nav .active{color:#f4e6b3}
+    nav .active span{background:#3d341c;color:#f5d86c}
+    nav .active .tint{fill:#b69732}
+    #newEntry span{background:var(--yellow);color:#1f1b10;box-shadow:0 0 0 5px #151517}
+    #search,#custom,#tagField,.entryMeta,.scopeToggle,#meals button,.miniOp,#tagToggle,.noteChip,.moreNotes,#sorter{background:#222226;color:var(--ink)}
+    .scopeToggle.on,.pills .on,#chartScale .on,.segment .on{background:var(--yellow);color:#1c1910}
+    #chartScale,.segment,.pills{border-color:#7d6d38}
+    .catIcon{background:#252529}
+    .catIcon svg{fill:#d8b847;stroke:#d5d1c8}
+    #choices svg{fill:transparent}
+    #choices .on .catIcon,.categoryGhost .catIcon{background:var(--yellow)}
+    #choices .on .catIcon svg{stroke:#1f1b10}
+    #choices button.held .catIcon,.record.held{background:#2d2a20}
+    #meals .on,#finishNote,.rangeSummary,.clearPoint{background:#3d341c;color:#f7e49c}
+    .noteMode .categoryScroll,.noteMode #meals,.month .subBody{background:#101012}
+    .rankRow{border-bottom-color:var(--line)}
+    #sorter .on{background:#34343a;color:#fff}
+    #periodStrip button{color:#8f8c84}
+    #periodStrip .on{color:#f5efd9}
+    #periodStrip .on:after{background:var(--yellow)}
+    .metrics,#scopeCaption,.dayHeader,.expandRank,.fact span,.metric small,.reportRow small,.balanceStrip small,.rankHead button,.place,.barColumn span,.barColumn small,#count,.tableHead,.exportLocation small,.fileAction small,.restoreHint{color:#9b9890}
+    .linePlot text,#trend text{fill:#9e9b93}
+    #trend svg polyline,.linePlot svg polyline{stroke:#e4dfd1}
+    #trend svg polygon,.linePlot svg polygon{fill:#3f361b}
+    .positive,.decrease{color:#6cc299}
+    .increase,#remove,#formError,#catError,#budgetError,#backupError,#budgetClear,.restoreHint.warn{color:#f08875}
+    #keypad{background:#1b1b1e;border-top-color:var(--line)}
+    #keypad button:active,.rowMenu button:active{background:#332d1c}
+    #keypad #save{background:var(--yellow);color:#1d1910}
+    .panelDialog{background:#1d1d21;color:var(--ink);border-color:#34333a}
+    .calTop{background:#2d2719;color:#f5efd9}
+    .calTop button,.calArrow,.panelDialog footer button,.calMonths button{background:#2c2c32;color:var(--ink)}
+    .panelDialog footer .apply,.calDay.chosen,.calMonths .chosen{background:var(--yellow);color:#1d1910}
+    .calGrid button.insideRange{background:#3a321d}
+    .calYear input,#catName,#budgetInput{background:#141417;border-color:#3d3c44;color:var(--ink)}
+    .fileAction,.restoreRow,.autoSettings{background:#252420;color:var(--ink)}
+    .autoSettings button{background:#34322b;color:var(--ink)}
+    .confirmText{color:#c0bbb0}
+    #dateSheet{background:#1d1d21}
+    #wheels{background:linear-gradient(to bottom,#1d1d21 0 40%,#2b2b30 40% 60%,#1d1d21 60%)}
+    .billCard{background:linear-gradient(115deg,#3f351a,#2e2715);color:#f7efd6}
+    .fxCard{border-color:#34333a;background:#1b1b1f}
+    .fxPair label,.fxValue,.fxRatio,.fxInfo,.fxState,.fxSource{color:#b6b0a2}
+    .fxPair select{background:#26262c;color:var(--ink)}
+    .fxSwap{background:#3e351f;color:#f4df8c}
+    .fxValue input{background:transparent;border-bottom-color:#5a5033;color:var(--ink)}
+    .fxTotal{background:#2a2416}
+    .fxTotal output{color:#f7e49c}
+    .fxInfo button{background:#342d1b;color:#f0d97f}
+    .fxRecord{background:var(--yellow);color:#1c1910}
+    .receiptName .catIcon{background:#1b1b1f}
+    #toast,#undoBar,.plotTip{background:#2c2c30;color:#f5f3ec}
+    .plotTip:after{border-top-color:#2c2c30}
+    .plotTip.below:after{border-bottom-color:#2c2c30}
+}

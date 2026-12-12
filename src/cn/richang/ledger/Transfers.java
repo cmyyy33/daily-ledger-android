@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Versioned UTF-8 backup. Each line is a JSON array. A final digest detects incomplete files. */
 final class Transfers {
@@ -18,15 +20,16 @@ final class Transfers {
     static void backup(SQLiteDatabase db,OutputStream stream) throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         try(BufferedWriter out=new BufferedWriter(new OutputStreamWriter(stream,StandardCharsets.UTF_8))){
-            out.write(new JSONArray().put(FORMAT).put(3).toString());out.write('\n');
+            out.write(new JSONArray().put(FORMAT).put(4).toString());out.write('\n');
             db.beginTransactionNonExclusive();
             try {
                 writeRows(db,out,digest,"entry",EXPENSES);
                 writeRows(db,out,digest,"category","SELECT kind,name FROM category_list ORDER BY rowid");
                 writeRows(db,out,digest,"hidden","SELECT kind,name FROM hidden_categories ORDER BY rowid");
                 writeRows(db,out,digest,"pin","SELECT kind,name FROM pins ORDER BY rowid");
-                writeRows(db,out,digest,"order","SELECT kind,name FROM category_order ORDER BY rowid");
+                writeRows(db,out,digest,"order","SELECT kind,name FROM category_order ORDER BY position ASC, rowid ASC");
                 writeRows(db,out,digest,"note","SELECT note FROM note_history ORDER BY seq");
+                writeRows(db,out,digest,"setting","SELECT key,value FROM settings ORDER BY key");
                 out.write(new JSONArray().put("end").put(hex(digest.digest())).toString());out.write('\n');
                 db.setTransactionSuccessful();
             } finally {db.endTransaction();}
@@ -60,15 +63,23 @@ final class Transfers {
         String name=field(row,n,16);require(!name.trim().isEmpty());return name;
     }
     static String restore(SQLiteDatabase db,InputStream stream) throws Exception {
+        return restore(db,stream,false);
+    }
+    static String restore(SQLiteDatabase db,InputStream stream,boolean replace) throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         int added=0,existing=0;
+        Map<String,Integer> orderPos=new HashMap<>();
         try(BufferedReader in=new BufferedReader(new InputStreamReader(stream,StandardCharsets.UTF_8))){
             String first=in.readLine();require(first!=null);
             JSONArray header=new JSONArray(first);
             int version=header.getInt(1);
-            require(FORMAT.equals(header.getString(0))&&version>=1&&version<=3);
+            require(FORMAT.equals(header.getString(0))&&version>=1&&version<=4);
             db.beginTransaction();
             try {
+                if(replace){
+                    for(String table:new String[]{"entries","category_list","hidden_categories","pins","category_order","note_history","settings"})
+                        db.delete(table,null,null);
+                }
                 while(true){
                     String line=in.readLine();require(line!=null);
                     JSONArray row=new JSONArray(line);
@@ -87,23 +98,36 @@ final class Transfers {
                         values.put("uid",uid);values.put("day",day);values.put("kind",kind(row,3));
                         values.put("category",category(row,4));values.put("cents",cents);
                         values.put("note",field(row,6,300));values.put("tag",row.getString(7));
-                        try(Cursor c=db.rawQuery("SELECT 1 FROM entries WHERE uid=?",new String[]{uid})){
-                            if(c.moveToFirst()){existing++;continue;}
+                        if(!replace){
+                            try(Cursor c=db.rawQuery("SELECT 1 FROM entries WHERE uid=?",new String[]{uid})){
+                                if(c.moveToFirst()){existing++;continue;}
+                            }
                         }
                         db.insertOrThrow("entries",null,values);added++;
-                    }else if(type.equals("category")||type.equals("hidden")||(version>=2&&type.equals("pin"))||(version>=3&&type.equals("order"))){
+                    }else if(version>=3&&type.equals("order")){
                         require(row.length()==3);
-                        String table=type.equals("order")?"category_order":type.equals("pin")?"pins":type.equals("hidden")?"hidden_categories":"category_list";
+                        String k=kind(row,1),cat=category(row,2);
+                        int pos=orderPos.getOrDefault(k,0);
+                        orderPos.put(k,pos+1);
+                        db.execSQL("INSERT OR IGNORE INTO category_order(kind,name,position) VALUES(?,?,?)",new Object[]{k,cat,pos});
+                    }else if(type.equals("category")||type.equals("hidden")||(version>=2&&type.equals("pin"))){
+                        require(row.length()==3);
+                        String table=type.equals("pin")?"pins":type.equals("hidden")?"hidden_categories":"category_list";
                         db.execSQL("INSERT OR IGNORE INTO "+table+"(kind,name) VALUES(?,?)",new Object[]{kind(row,1),category(row,2)});
                     }else if(type.equals("note")){
                         require(row.length()==2);
                         db.execSQL("INSERT OR IGNORE INTO note_history(note) VALUES(?)",new Object[]{field(row,1,300)});
+                    }else if(version>=4&&type.equals("setting")){
+                        require(row.length()==3);
+                        String k=field(row,1,64),v=field(row,2,128);
+                        if(replace)db.execSQL("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",new Object[]{k,v});
+                        else db.execSQL("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)",new Object[]{k,v});
                     }else throw new IOException("Unknown record");
                 }
                 db.setTransactionSuccessful();
             } finally {db.endTransaction();}
         }
-        return "已导入 "+added+" 笔，已有 "+existing+" 笔";
+        return replace?"已覆盖恢复 "+added+" 笔":"已导入 "+added+" 笔，已有 "+existing+" 笔";
     }
     private static String csvCell(String value){
         // Preserve text as text when a spreadsheet opens the report.
@@ -112,9 +136,17 @@ final class Transfers {
         return "\""+value.replace("\"","\"\"")+"\"";
     }
     static void report(SQLiteDatabase db,OutputStream stream,String start,String end,String search) throws Exception {
-        String sql="SELECT day,kind,category,cents,note FROM entries WHERE day BETWEEN ? AND ? AND instr(lower(note),lower(?))>0 ORDER BY day DESC,id DESC";
+        boolean all=start==null||start.isEmpty()||end==null||end.isEmpty();
+        boolean hasSearch=search!=null&&!search.isEmpty();
+        StringBuilder sql=new StringBuilder("SELECT day,kind,category,cents,note FROM entries WHERE ");
+        sql.append(all?"1=1":"day BETWEEN ? AND ?");
+        if(hasSearch)sql.append(" AND (instr(lower(note),lower(?))>0 OR instr(lower(category),lower(?))>0)");
+        sql.append(" ORDER BY day DESC,id DESC");
+        java.util.ArrayList<String> args=new java.util.ArrayList<>();
+        if(!all){args.add(start);args.add(end);}
+        if(hasSearch){args.add(search);args.add(search);}
         try(BufferedWriter out=new BufferedWriter(new OutputStreamWriter(stream,StandardCharsets.UTF_8));
-            Cursor c=db.rawQuery(sql,new String[]{start,end,search})){
+            Cursor c=db.rawQuery(sql.toString(),args.toArray(new String[0]))){
             out.write("\ufeff日期,类型,类别,金额（元）,备注\r\n");
             while(c.moveToNext()){
                 out.write(c.getString(0)+","+("in".equals(c.getString(1))?"收入":"支出")+","+csvCell(c.getString(2))+","+

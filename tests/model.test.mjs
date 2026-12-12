@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+function loadScripts(files) {
+    const sandbox = {
+        console,
+        Intl,
+        Date,
+        Math,
+        Number,
+        BigInt,
+        Map,
+        Set,
+        Object,
+        Array,
+        String,
+        Error,
+        document: { addEventListener() {} },
+        window: {},
+    };
+    vm.createContext(sandbox);
+    for (const file of files) {
+        const code = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        vm.runInContext(code, sandbox, { filename: file });
+    }
+    return sandbox;
+}
+
+const ctx = loadScripts(['assets/model.js', 'assets/exchange.js']);
+
+test('calculate handles exact decimal arithmetic and precedence', () => {
+    assert.equal(ctx.calculate('0.1+0.2'), 30);
+    assert.equal(ctx.calculate('12.5×3+1.25'), 3875);
+    assert.equal(ctx.calculate('100÷3'), 3333);
+    assert.equal(ctx.calculate('200÷3'), 6667);
+    assert.equal(ctx.calculate('.5+.25'), 75);
+    assert.equal(ctx.calculate('10＋20−5×2'), 2000);
+});
+
+test('calculate rejects invalid expressions, zero division, and overflow', () => {
+    assert.throws(() => ctx.calculate(''), /请输入完整的算式/);
+    assert.throws(() => ctx.calculate('10+'), /请输入完整的算式/);
+    assert.throws(() => ctx.calculate('10/0'), /除数不能为零/);
+    assert.throws(() => ctx.calculate('10000000000'), /金额超过单笔上限/);
+});
+
+test('totals computes income, expense, and balance in cents', () => {
+    const res = ctx.totals([
+        { kind: 'in', cents: 500000 },
+        { kind: 'out', cents: 12345 },
+        { kind: 'out', cents: 655 },
+    ]);
+    assert.deepEqual({ ...res }, { income: 500000, expense: 13000, balance: 487000 });
+});
+
+test('exchange fraction and convertedUnits round accurately across currencies', () => {
+    assert.equal(ctx.converted('10', 1, 7.25, 2), '72.50');
+    assert.equal(ctx.converted('1', 7.25, 1, 2), '0.14');
+    assert.equal(ctx.converted('1000', 150, 7.2, 2), '48.00');
+    assert.equal(ctx.converted('1', 1, 150.4, 0), '150');
+    assert.equal(ctx.converted('1', 1, 150.5, 0), '151');
+    assert.equal(ctx.convertedUnits('10', 1, 7.256, 2), 7256n);
+});
+
+test('fxCnyCents converts non-CNY pairs accurately to CNY cents', () => {
+    const quote = { rates: { USD: 1, CNY: 7.2, EUR: 0.9 } };
+    assert.equal(ctx.fxCnyCents({ quote, from: 'USD', to: 'CNY', amount: '10' }), 7200);
+    assert.equal(ctx.fxCnyCents({ quote, from: 'EUR', to: 'USD', amount: '9' }), 7200);
+    assert.equal(ctx.fxCnyCents({ quote, from: 'USD', to: 'CNY', amount: 'abc' }), 0);
+});

@@ -3,8 +3,15 @@ package cn.richang.ledger;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsetsController;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import java.io.*;
 import android.Manifest;
 import android.content.pm.PackageManager;
@@ -20,7 +27,8 @@ public class LedgerActivity extends Activity {
     static final String ADD="cn.richang.ledger.ADD";
     private WebView screen;
     private UiSounds sounds;
-    private boolean ready, pendingAdd;
+    private boolean ready, pendingAdd, pendingReplace;
+    private OnBackInvokedCallback backCallback;
     private static final ExecutorService fileWorker=Executors.newSingleThreadExecutor();
     private static final int RESTORE=802, STORAGE_ACCESS=805;
     private DailyBackup daily;
@@ -30,8 +38,12 @@ public class LedgerActivity extends Activity {
         super.onCreate(state);
         daily=new DailyBackup(this);
         files=new LedgerFiles(this);
-        if(state!=null)pendingStorage=state.getBundle("pendingStorage");
+        if(state!=null){
+            pendingStorage=state.getBundle("pendingStorage");
+            pendingReplace=state.getBoolean("pendingReplace",false);
+        }
         pendingAdd=ADD.equals(getIntent().getAction());
+        applySystemBars(getResources().getConfiguration());
         screen=new WebView(this);
         sounds=new UiSounds(this);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -47,9 +59,35 @@ public class LedgerActivity extends Activity {
         screen.addJavascriptInterface(new Bridge(),"Ledger");
         setContentView(screen);
         screen.loadUrl("file:///android_asset/index.html");
+        if(Build.VERSION.SDK_INT>=33){
+            backCallback=this::handleBackNavigation;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,backCallback);
+        }
+    }
+    @SuppressWarnings("deprecation")
+    private void applySystemBars(Configuration config){
+        boolean dark=(config.uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+        getWindow().setStatusBarColor(Color.parseColor(dark?"#2C2618":"#F8DC66"));
+        getWindow().setNavigationBarColor(Color.parseColor(dark?"#151517":"#FFFFFF"));
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController controller=getWindow().getInsetsController();
+            if(controller!=null){
+                int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark?0:flags,flags);
+            }
+        }else{
+            View decor=getWindow().getDecorView();
+            int vis=decor.getSystemUiVisibility();
+            int lightFlags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(dark?(vis & ~lightFlags):(vis | lightFlags));
+        }
+    }
+    @Override public void onConfigurationChanged(Configuration newConfig){
+        super.onConfigurationChanged(newConfig);
+        applySystemBars(newConfig);
     }
     private void openPending() {
-        if(ready && pendingAdd) {
+        if(ready && pendingAdd && screen!=null) {
             sounds.cue("navigate");
             pendingAdd=false; getIntent().setAction(null);
             screen.evaluateJavascript("startNew()",null);
@@ -59,12 +97,33 @@ public class LedgerActivity extends Activity {
         super.onNewIntent(intent); setIntent(intent);
         pendingAdd=ADD.equals(intent.getAction()); openPending();
     }
-    @Override public void onBackPressed(){
+    private void handleBackNavigation(){
         sounds.cue("back");
-        screen.evaluateJavascript("window.handleBack ? handleBack() : false",result->{if(!"true".equals(result)) super.onBackPressed();});
+        if(screen==null){finish();return;}
+        screen.evaluateJavascript("window.handleBack ? handleBack() : false",result->{
+            if(!"true".equals(result)){
+                if(Build.VERSION.SDK_INT>=33)finish();
+                else super.onBackPressed();
+            }
+        });
+    }
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed(){
+        handleBackNavigation();
     }
     @Override protected void onDestroy(){
+        if(Build.VERSION.SDK_INT>=33 && backCallback!=null){
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+            backCallback=null;
+        }
         sounds.release();
+        if(screen!=null){
+            if(screen.getParent() instanceof ViewGroup)((ViewGroup)screen.getParent()).removeView(screen);
+            screen.removeJavascriptInterface("Ledger");
+            screen.stopLoading();
+            screen.destroy();
+            screen=null;
+        }
         super.onDestroy();
     }
     @Override protected void onResume(){
@@ -74,36 +133,42 @@ public class LedgerActivity extends Activity {
     private void queueBackup(){
         fileWorker.execute(()->{
             daily.run();
-            runOnUiThread(()->{if(ready&&!isDestroyed())screen.evaluateJavascript("refreshBackupStatus()",null);});
+            runOnUiThread(()->{if(ready&&!isDestroyed()&&screen!=null)screen.evaluateJavascript("refreshBackupStatus()",null);});
         });
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         state.putBundle("pendingStorage",pendingStorage);
+        state.putBoolean("pendingReplace",pendingReplace);
     }
     private void evaluate(String js){
-        runOnUiThread(()->{if(ready&&!isDestroyed())screen.evaluateJavascript(js,null);});
+        runOnUiThread(()->{if(ready&&!isDestroyed()&&screen!=null)screen.evaluateJavascript(js,null);});
     }
     private void message(String status){
         runOnUiThread(()->Toast.makeText(getApplicationContext(),status,Toast.LENGTH_LONG).show());
     }
-    private void otherBackup(){
+    private void otherBackup(boolean replace){
+        pendingReplace=replace;
         Intent file=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         file.putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri(
             "com.android.externalstorage.documents","primary:"+LedgerFiles.FOLDER.substring(0,LedgerFiles.FOLDER.length()-1)));
         try{startActivityForResult(file,RESTORE);}
-        catch(android.content.ActivityNotFoundException e){message("无法打开系统文件选择器");}
+        catch(android.content.ActivityNotFoundException e){pendingReplace=false;message("无法打开系统文件选择器");}
     }
     @Override protected void onActivityResult(int task,int result,Intent data){
         super.onActivityResult(task,result,data);
-        if(task==RESTORE && result==RESULT_OK && data!=null && data.getData()!=null){
-            Uri selected=data.getData();
-            fileWorker.execute(()->restore(selected));
+        if(task==RESTORE){
+            boolean replace=pendingReplace;
+            pendingReplace=false;
+            if(result==RESULT_OK && data!=null && data.getData()!=null){
+                Uri selected=data.getData();
+                fileWorker.execute(()->restore(selected,replace));
+            }
         }
     }
-    private void restore(Uri uri){
+    private void restore(Uri uri,boolean replace){
         try(InputStream in=getContentResolver().openInputStream(uri)){
-            String status=Transfers.restore(Books.get(this).getWritableDatabase(),in);
+            String status=Transfers.restore(Books.get(this).getWritableDatabase(),in,replace);
             runOnUiThread(()->MonthWidget.refresh(getApplicationContext()));
             evaluate("renderRoute()");queueBackup();message(status);
         }catch(Exception e){message("导入失败，请检查备份文件是否完整或已移动");}
@@ -112,7 +177,8 @@ public class LedgerActivity extends Activity {
         File stage=null;
         try{
             boolean backup="backup".equals(type);
-            String prefix=backup?"账本备份":"账目明细-"+LocalDate.parse(start)+"至"+LocalDate.parse(end);
+            boolean all=start==null||start.isEmpty()||end==null||end.isEmpty();
+            String prefix=backup?"账本备份":(all?"账目明细-全部":"账目明细-"+LocalDate.parse(start)+"至"+LocalDate.parse(end));
             stage=File.createTempFile("export-",".tmp",getCacheDir());
             try(OutputStream out=new FileOutputStream(stage)){
                 if(backup)Transfers.backup(Books.get(this).getReadableDatabase(),out);
@@ -180,6 +246,12 @@ public class LedgerActivity extends Activity {
         }
         @JavascriptInterface public String loadDraft(){return Books.get(LedgerActivity.this).draft();}
         @JavascriptInterface public void storeDraft(String data){Books.get(LedgerActivity.this).draft(data);}
+        @JavascriptInterface public long monthlyBudget(){return Books.get(LedgerActivity.this).monthlyBudget();}
+        @JavascriptInterface public boolean setMonthlyBudget(long cents){
+            boolean ok=Books.get(LedgerActivity.this).setMonthlyBudget(cents);
+            if(ok){queueBackup();runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));}
+            return ok;
+        }
         @JavascriptInterface public String entry(long id){
             try{return Books.get(LedgerActivity.this).byId(id).toString();}
             catch(JSONException ex){return "[]";}
@@ -201,20 +273,23 @@ public class LedgerActivity extends Activity {
             else if("off".equals(action))fileWorker.execute(()->{daily.enabled(false);sendBackupCheck();});
             else if("retry".equals(action))fileWorker.execute(()->{daily.run();sendBackupCheck();});
         }
-        @JavascriptInterface public void importBackup(String uri){
+        @JavascriptInterface public void importBackup(String uri){importBackup(uri,false);}
+        @JavascriptInterface public void importBackup(String uri,boolean replace){
             fileWorker.execute(()->{
                 try{
                     JSONArray available=files.backups();
                     for(int i=0;i<available.length();i++)if(uri.equals(available.getJSONObject(i).getString("uri"))){
-                        restore(Uri.parse(uri));return;
+                        restore(Uri.parse(uri),replace);return;
                     }
                 }catch(Exception ignored){}
                 message("找不到这份备份，请重新打开备份列表");
             });
         }
         @JavascriptInterface public void transfer(String type,String start,String end,String search){
-            if("other".equals(type)){runOnUiThread(()->otherBackup());return;}
-            if("list".equals(type)||"backup".equals(type)||("report".equals(type)&&start.compareTo(end)<=0))
+            if("other".equals(type)){runOnUiThread(()->otherBackup(false));return;}
+            if("other_replace".equals(type)){runOnUiThread(()->otherBackup(true));return;}
+            boolean validReport="report".equals(type)&&((start.isEmpty()&&end.isEmpty())||start.compareTo(end)<=0);
+            if("list".equals(type)||"backup".equals(type)||validReport)
                 requestStorage(type,start,end,search);
         }
         @JavascriptInterface public String range(String start,String end,String search){

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.wav binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.apk binary
+*.p12 binary

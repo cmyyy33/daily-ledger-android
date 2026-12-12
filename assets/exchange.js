@@ -29,18 +29,36 @@ function fraction(decimal){
     const places=part.length-Number(exponent),digits=BigInt((whole+part)||'0');
     return places>=0?[digits,10n**BigInt(places)]:[digits*10n**BigInt(-places),1n];
 }
-function converted(amount,from,to,places){
+function convertedUnits(amount,from,to,places){
     const [a,b]=fraction(amount),[c,d]=fraction(from),[e,f]=fraction(to);
     const scale=10n**BigInt(places),den=b*c*f;
-    const rounded=(2n*a*d*e*scale+den)/(2n*den);
+    return (2n*a*d*e*scale+den)/(2n*den);
+}
+function converted(amount,from,to,places){
+    const scale=10n**BigInt(places);
+    const rounded=convertedUnits(amount,from,to,places);
     return (rounded/scale).toLocaleString('zh-CN')+(places?'.'+String(rounded%scale).padStart(places,'0'):'');
 }
+function fxCnyCents(page){
+    const quote=page.quote,amount=page.amount.trim();
+    if(!quote||!amount||!/^(?:\d{1,15}(?:\.\d{0,8})?|\.\d{1,8})$/.test(amount))return 0;
+    const fromRate=quote.rates[page.from],cnyRate=quote.rates.CNY;
+    if(!fromRate||!cnyRate)return 0;
+    const cents=convertedUnits(amount,fromRate,cnyRate,2);
+    if(cents<=0n||cents>99999999999n)return 0;
+    return Number(cents);
+}
 function fxAmount(page){
-    const quote=page.quote,amount=page.amount.trim(),out=$('fxResult');
-    if(!quote||!amount){out.textContent='—';return}
-    if(!/^(?:\d{1,15}(?:\.\d{0,8})?|\.\d{1,8})$/.test(amount)){out.textContent='请输入有效金额';return}
+    const quote=page.quote,amount=page.amount.trim(),out=$('fxResult'),rec=$('fxRecord');
+    if(!quote||!amount){out.textContent='—';if(rec)rec.disabled=true;return}
+    if(!/^(?:\d{1,15}(?:\.\d{0,8})?|\.\d{1,8})$/.test(amount)){out.textContent='请输入有效金额';if(rec)rec.disabled=true;return}
     const places=new Intl.NumberFormat('zh-CN',{style:'currency',currency:page.to}).resolvedOptions().maximumFractionDigits;
     out.textContent=converted(amount,quote.rates[page.from],quote.rates[page.to],places);
+    if(rec){
+        const cents=fxCnyCents(page);
+        rec.disabled=cents<=0;
+        rec.textContent=page.to==='CNY'?'用此金额记一笔':(cents>0?'按 ¥'+money(cents)+' 记一笔':'用此金额记一笔');
+    }
 }
 function updateFx(page){
     const rates=page.quote?.rates||commonCurrencies;
@@ -71,7 +89,15 @@ function exchangePage(page,header,body){
     input.value=page.amount;input.maxLength=24;input.oninput=()=>{page.amount=input.value;fxAmount(page)};label.append(input);
     const result=el('div','fxValue fxTotal'),line=el('div'),out=el('output'),unit=el('span');
     out.id='fxResult';unit.id='fxUnit';line.append(out,unit);result.append(el('small','','换算结果'),line);
-    const ratio=el('p','fxRatio');ratio.id='fxRatio';result.append(ratio);card.append(pair,label,result);
+    const ratio=el('p','fxRatio');ratio.id='fxRatio';
+    const record=action('用此金额记一笔',()=>{
+        const cents=fxCnyCents(page);
+        if(cents<=0)return;
+        const noteText=page.from==='CNY'?'':(page.amount.trim()+' '+page.from);
+        openEditorFromFx(cents,noteText);
+    },'fxRecord');
+    record.id='fxRecord';
+    result.append(ratio,record);card.append(pair,label,result);
     const info=el('div','fxInfo'),date=el('span'),retry=action('检查更新',fxRequest);date.id='fxDate';retry.id='fxRetry';info.append(date,retry);
     const state=el('p','fxState');state.id='fxState';state.setAttribute('role','status');
     const source=el('a','fxSource','汇率来源 · ExchangeRate-API ↗');source.href='https://www.exchangerate-api.com';

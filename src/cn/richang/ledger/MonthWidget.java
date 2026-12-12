@@ -79,15 +79,23 @@ public class MonthWidget extends AppWidgetProvider {
         if (manager.getAppWidgetIds(component).length==0) return;
         YearMonth month = YearMonth.now();
         MonthTotals totals = new MonthTotals();
-        try (Cursor c=Books.get(context).getReadableDatabase().rawQuery(
+        Books books = Books.get(context);
+        try (Cursor c=books.getReadableDatabase().rawQuery(
             "SELECT kind,category,SUM(cents) FROM entries WHERE day>=? AND day<? GROUP BY kind,category",
             new String[]{month.atDay(1).toString(),month.plusMonths(1).atDay(1).toString()})) {
             while(c.moveToNext()) {
                 totals.add(c.getString(0), c.getString(1), c.getLong(2));
             }
         }
+        long budget = books.monthlyBudget();
+        String titleText = month.getYear()+"年"+month.getMonthValue()+"月";
+        if (budget > 0) {
+            long remain = budget - totals.expense;
+            String moneyStr = BigDecimal.valueOf(Math.abs(remain), 2).stripTrailingZeros().toPlainString();
+            titleText += remain >= 0 ? " · 预算余 " + moneyStr : " · 超支 " + moneyStr;
+        }
         RemoteViews view=new RemoteViews(context.getPackageName(),R.layout.widget);
-        view.setTextViewText(R.id.title,month.getYear()+"年"+month.getMonthValue()+"月");
+        view.setTextViewText(R.id.title,titleText);
         view.setTextViewText(R.id.income,amount(totals.income));
         view.setTextViewText(R.id.expense,amount(totals.expense));
         view.setTextViewText(R.id.balance,amount(totals.income-totals.expense));

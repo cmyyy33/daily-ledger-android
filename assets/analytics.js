@@ -98,7 +98,12 @@ function plot(host,keys,values,mean,list,kind,unit,fill=false){
                 const line=el('button','tipItem');line.append(el('small','',r.day.slice(2).replaceAll('-','/')),el('span','',r.note||r.category),el('strong','',numberText(r.cents)));
                 line.onclick=()=>{dismissTip(true);openReceipt(r)};tip.append(line);
             }
-            tip.append(action(({4:'当年',7:'当月',10:'当日'}[keys[i].length])+'总'+type+'　'+numberText(values[i])+'　›',()=>{
+            const label=host.dataset.meal?'当日均价':({4:'当年',7:'当月',10:'当日'}[keys[i].length])+'总'+type;
+            tip.append(action(label+'　'+numberText(values[i])+'　›',()=>{
+                if(host.dataset.meal){
+                    pushPage({type:'day',day:keys[i],meal:host.dataset.meal});
+                    return;
+                }
                 const linked=host.id==='trend'&&chart.linked;
                 pushPage({type:'breakdown',period:keys[i],kind,group:host.id==='trend'?chart.group:null,
                     bounds:linked?detailBounds():null,search:linked?$('search').value.trim():''});
@@ -227,6 +232,8 @@ function drawCharts(){
     $('avgText').textContent='日均：'+money(Math.round(avg));
     plot($('trend'),keys,values,width===10?avg:total/(keys.filter(k=>k<=today.slice(0,width)).length||keys.length),
         list,chart.kind,chart.linked?'linked':chart.unit);
+    show('explore',chart.kind==='out'&&(chart.group===null||chart.group==='餐饮'));
+    show('heatLink',chart.group===null);
     const selected=list;
     const subtotal=selected.reduce((a,r)=>a+r.cents,0),detail=chart.group!==null;
     $('rankTitle').textContent=type+'排行榜';show('sorter',detail);

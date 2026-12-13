@@ -28,7 +28,7 @@ function loadScripts(files) {
     return sandbox;
 }
 
-const ctx = loadScripts(['assets/model.js', 'assets/exchange.js']);
+const ctx = loadScripts(['assets/model.js', 'assets/exchange.js', 'assets/tools.js', 'assets/insights.js']);
 
 test('calculate handles exact decimal arithmetic and precedence', () => {
     assert.equal(ctx.calculate('0.1+0.2'), 30);
@@ -108,10 +108,48 @@ test('all frontend asset scripts parse without syntax errors', () => {
         'assets/pickers.js',
         'assets/exchange.js',
         'assets/category-drag.js',
+        'assets/tools.js',
+        'assets/insights.js',
         'assets/book.js',
     ];
     for (const file of scripts) {
         const code = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
         assert.doesNotThrow(() => new vm.Script(code, { filename: file }));
     }
+});
+
+test('budget includes today, rounds down in fen and handles leap years and overspending', () => {
+    assert.deepEqual({...ctx.dailyBudget(100, 0, '2024-02', '2024-02-27')}, {days:3,cents:33});
+    assert.equal(ctx.dailyBudget(100, 300, '2024-02', '2024-02-29').cents, 0);
+    assert.equal(ctx.dailyBudget(100, 45, '2025-02', '2025-02-28').cents, 55);
+    assert.equal(ctx.dailyBudget(100, 0, '2026-01', '2026-02-01'), null);
+    assert.equal(ctx.dailyBudget(0, 0, '2026-01', '2026-01-31'), null);
+    assert.equal(ctx.crossedThreshold(100,79,80),80);
+    assert.equal(ctx.crossedThreshold(100,80,90),90);
+    assert.equal(ctx.crossedThreshold(100,30,101),100);
+    assert.equal(ctx.crossedThreshold(100,81,89),0);
+});
+
+test('calendar ignores future blanks, counts income as logged and aggregates same-day expenses', () => {
+    const days=['2026-12-11','2026-12-12','2026-12-13','2026-12-14'];
+    const rows=[{day:days[0],kind:'out',cents:100},{day:days[0],kind:'out',cents:215},
+        {day:days[1],kind:'in',cents:10000}];
+    const stats=ctx.heatStats(days,rows,days[2]);
+    assert.equal(stats.peak,315);
+    assert.equal(stats.peakDay,days[0]);
+    assert.equal(stats.longest,2);
+    assert.equal(stats.noSpend,2);
+});
+
+test('meal analysis separates income and snacks and averages multiple meals per day', () => {
+    const days=['2026-12-11','2026-12-12','2026-12-13'];
+    const rows=[{day:days[0],kind:'out',group:'餐饮',cents:300},
+        {day:days[1],kind:'out',group:'餐饮',cents:215},
+        {day:days[1],kind:'out',group:'餐饮',cents:200},
+        {day:days[1],kind:'in',group:'餐饮',cents:9999},
+        {day:days[1],kind:'out',group:'零食',cents:9999}];
+    const {meals,weekdays,weekends}=ctx.mealBreakdown(days,rows,days[1]);
+    assert.deepEqual({...weekdays},{days:1,spent:300});
+    assert.deepEqual({...weekends},{days:1,spent:415});
+    assert.deepEqual([...ctx.mealTrend(days,meals)],[300,208,0]);
 });

@@ -46,6 +46,8 @@ function renderBudget(expenseCents){
     show('budgetBar',isMonthView);
     if(!isMonthView)return;
     const budget=Number(Ledger.monthlyBudget?.()||0);
+    const daily=dailyBudget(budget,expenseCents,period(),localISO());
+    $('perDay').textContent=daily?'含今天还剩 '+daily.days+' 天 · 每日可用 ¥'+money(daily.cents):'';
     bar.classList.toggle('unset',budget<=0);
     bar.classList.toggle('over',budget>0&&expenseCents>budget);
     if(budget<=0){
@@ -55,18 +57,10 @@ function renderBudget(expenseCents){
         return;
     }
     const remain=budget-expenseCents;
-    const pct=Math.min(100,Math.round(expenseCents*100/budget));
+    const pct=Math.floor(expenseCents*100/budget);
     $('budgetLabel').textContent='月预算 ¥'+money(budget)+' · 已用 '+pct+'%';
     $('budgetValue').textContent=remain>=0?'剩余 ¥'+money(remain):'超支 ¥'+money(-remain);
-    $('budgetFill').style.width=pct+'%';
-}
-function openBudgetDialog(){
-    const current=Number(Ledger.monthlyBudget?.()||0);
-    $('budgetInput').value=current>0?(current/100).toFixed(2).replace(/\.00$/,''):'';
-    $('budgetError').textContent='';
-    show('budgetClear',current>0);
-    $('budgetDialog').showModal();
-    $('budgetInput').focus();
+    $('budgetFill').style.width=Math.min(100,pct)+'%';
 }
 function draw(){
     const p=period();
@@ -305,12 +299,13 @@ function save(){
         if(!/^[1-9]\d{3}-\d\d-\d\d$/.test(day))throw Error('请选择正确的日期');
         if(!cat)throw Error('请先选择分类，或点右上角 ＋ 恢复分类');
         const entry={id:edit?edit.id:0,day,kind,category:cat,cents,note:$('note').value.trim()};
+        const warning=budgetCrossing(entry,edit);
         const id=Ledger.save(JSON.stringify(entry));
         if(!id)throw Error('保存失败，请检查后重试');
         if(edit&&topPage()?.type==='receipt')Object.assign(topPage().row,entry,{group:kind==='out'&&mealNames.includes(cat)?'餐饮':cat});
         if(!edit&&!selectedRange&&!explicitDateFilter&&!$('search').value)date=day;
         leaveEditor(true);cue('saved');
-        actionNotice('已保存 '+cat+' ¥'+money(cents),'查看这笔',()=>{
+        actionNotice(warning||'已保存 '+cat+' ¥'+money(cents),'查看这笔',()=>{
             const row=JSON.parse(Ledger.entry(id))[0];
             if(row&&topPage()?.row?.id!==row.id)openReceipt(row);
         });
@@ -318,7 +313,7 @@ function save(){
 }
 function handleBack(){
     if(dismissRowMenu())return true;
-    for(const id of ['confirmReplace','budgetDialog','filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
+    for(const id of ['templateDialog','confirmReplace','budgetDialog','filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
     if($('dateSheet').open){$('dateSheet').close();return true}
     if(!$('finishNote').hidden){finishNote();return true}
     if(!$('editor').hidden){leaveEditor();return true}
@@ -335,7 +330,11 @@ $('fxLink').onclick=()=>pushPage({type:'fx',from:'USD',to:'CNY',amount:'1'});
 $('filterLink').onclick=$('period').onclick=()=>openCalendar('detail');
 $('prevPeriod').onclick=()=>stepPeriod(-1);
 $('nextPeriod').onclick=()=>stepPeriod(1);
-$('budgetBar').onclick=openBudgetDialog;
+$('budgetBar').onclick=()=>pushPage({type:'budgets',month:period()});
+$('templatesLink').onclick=()=>pushPage({type:'templates'});
+$('trashLink').onclick=()=>pushPage({type:'trash'});
+$('heatLink').onclick=()=>openInsight('heat');
+$('mealLink').onclick=()=>openInsight('food');
 $('searchLink').onclick=()=>{
     const next=$('searchRow').hidden;
     show('searchRow',next);
@@ -352,24 +351,6 @@ $('newEntry').onclick=startNew;$('search').oninput=scheduleSearch;
 $('kinds').onclick=e=>{if(e.target.dataset.kind&&e.target.dataset.kind!==kind){kind=e.target.dataset.kind;category=firstCategory();refreshChoices()}};
 $('restoreCat').onclick=()=>{renderShelf();$('categoryShelf').showModal()};
 $('addCustom').onclick=()=>{$('categoryShelf').close();categoryForm('')};
-$('budgetCancel').onclick=()=>$('budgetDialog').close();
-$('budgetClear').onclick=()=>{
-    if(Ledger.setMonthlyBudget(0)){$('budgetDialog').close();draw();notice('已关闭月度预算')}
-};
-$('budgetForm').onsubmit=e=>{
-    e.preventDefault();
-    const raw=$('budgetInput').value.trim();
-    if(!raw||raw==='0'){
-        if(Ledger.setMonthlyBudget(0)){$('budgetDialog').close();draw();notice('已关闭月度预算')}
-        return;
-    }
-    try{
-        const cents=calculate(raw);
-        if(cents<0)throw Error('预算不能为负数');
-        if(!Ledger.setMonthlyBudget(cents))throw Error('保存预算失败，请重试');
-        $('budgetDialog').close();draw();notice(cents>0?'已设置月预算 ¥'+money(cents):'已关闭月度预算');
-    }catch(err){cue('alert');$('budgetError').textContent=err.message||'请输入有效金额'}
-};
 function updateRestoreMode(mode){
     restoreMode=mode;
     for(const b of $('restoreMode').children)b.classList.toggle('on',b.dataset.mode===mode);
@@ -491,6 +472,19 @@ $('close').onclick=()=>leaveEditor();
 $('remove').onclick=()=>deleteEntry(edit);
 $('editor').addEventListener('input',rememberDraft);
 $('editor').addEventListener('click',rememberDraft);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberDraft()});
+let lastToday=localISO();
+function refreshDay(){
+    const today=localISO();
+    if(today===lastToday||!$('editor').hidden||document.querySelector('dialog[open]'))return;
+    if(!explicitDateFilter&&!selectedRange&&date.slice(0,7)===lastToday.slice(0,7))date=today;
+    lastToday=today;
+    if(!topPage())draw();
+    else if(['budgets','heat','food','trash'].includes(topPage().type))renderRoute();
+}
+document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)rememberDraft();
+    else refreshDay();
+});
+setInterval(()=>{if(!document.hidden)refreshDay()},60000);
 draw();
 resumeDraft();

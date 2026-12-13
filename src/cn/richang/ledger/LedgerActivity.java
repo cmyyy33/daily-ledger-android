@@ -355,13 +355,56 @@ public class LedgerActivity extends Activity {
             catch(Exception ex){return 0;}
             queueBackup();runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));return id;
         }
-        @JavascriptInterface public boolean remove(long id){
-            if(!Books.get(LedgerActivity.this).remove(id))return false;
-            queueBackup();runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));return true;
+        private boolean dataChanged(boolean changed) {
+            if(changed){
+                queueBackup();
+                runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));
+            }
+            return changed;
         }
-        @JavascriptInterface public boolean undoRemove(long id){
-            if(!Books.get(LedgerActivity.this).undo(id))return false;
-            queueBackup();runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));return true;
+        @JavascriptInterface public boolean remove(String uid){
+            try{return dataChanged(Books.get(LedgerActivity.this).remove(uid));}
+            catch(RuntimeException e){return false;}
+        }
+        @JavascriptInterface public boolean restoreDeleted(String uid){
+            try{return dataChanged(Books.get(LedgerActivity.this).restoreDeleted(uid));}
+            catch(RuntimeException e){return false;}
+        }
+        @JavascriptInterface public String savedRows(boolean bin){
+            try{return Books.get(LedgerActivity.this).savedRows(bin).toString();}
+            catch(Exception e){return "null";}
+        }
+        @JavascriptInterface public boolean saveTemplate(String json){
+            try{
+                boolean saved=Books.get(LedgerActivity.this).storeTemplate(new JSONObject(json));
+                if(saved)queueBackup();
+                return saved;
+            }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public boolean deleteTemplate(String uid){
+            try{
+                int count=Books.get(LedgerActivity.this).getWritableDatabase().delete("templates","uid=?",new String[]{uid});
+                if(count>0)queueBackup();
+                return count>0;
+            }catch(RuntimeException e){return false;}
+        }
+        @JavascriptInterface public boolean sortTemplates(String json){
+            try{
+                boolean saved=Books.get(LedgerActivity.this).sortTemplates(new JSONArray(json));
+                if(saved)queueBackup();
+                return saved;
+            }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public String limits(){
+            try{return Books.get(LedgerActivity.this).limits().toString();}
+            catch(Exception e){return "null";}
+        }
+        @JavascriptInterface public boolean setLimit(String name,long cents){
+            try{
+                boolean saved=Books.get(LedgerActivity.this).setLimit(name,cents);
+                if(saved)queueBackup();
+                return saved;
+            }catch(RuntimeException e){return false;}
         }
     }
 }

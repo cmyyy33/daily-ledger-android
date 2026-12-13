@@ -77,7 +77,8 @@ public class MonthWidget extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         ComponentName component = new ComponentName(context,MonthWidget.class);
         if (manager.getAppWidgetIds(component).length==0) return;
-        YearMonth month = YearMonth.now();
+        java.time.LocalDate today=java.time.LocalDate.now();
+        YearMonth month = YearMonth.from(today);
         MonthTotals totals = new MonthTotals();
         Books books = Books.get(context);
         try (Cursor c=books.getReadableDatabase().rawQuery(
@@ -93,6 +94,9 @@ public class MonthWidget extends AppWidgetProvider {
             long remain = budget - totals.expense;
             String moneyStr = BigDecimal.valueOf(Math.abs(remain), 2).stripTrailingZeros().toPlainString();
             titleText += remain >= 0 ? " · 预算余 " + moneyStr : " · 超支 " + moneyStr;
+            int daysLeft=month.lengthOfMonth()-today.getDayOfMonth()+1;
+            long daily=Math.max(0,remain)/daysLeft;
+            titleText+=" · 每日 ¥"+BigDecimal.valueOf(daily,2).toPlainString();
         }
         RemoteViews view=new RemoteViews(context.getPackageName(),R.layout.widget);
         view.setTextViewText(R.id.title,titleText);

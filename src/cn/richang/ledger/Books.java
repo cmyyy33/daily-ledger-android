@@ -14,7 +14,7 @@ final class Books extends SQLiteOpenHelper {
         if (shared == null) shared = new Books(context.getApplicationContext());
         return shared;
     }
-    private Books(Context context) { super(context, "daily.db", null, 9); }
+    private Books(Context context) { super(context, "daily.db", null, 10); }
     @Override public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
         db.enableWriteAheadLogging();
@@ -35,7 +35,25 @@ final class Books extends SQLiteOpenHelper {
         for(String op:new String[]{"INSERT","UPDATE","DELETE"})
             db.execSQL("CREATE TRIGGER revision_pins_"+op+" AFTER "+op+" ON pins BEGIN UPDATE backup_revision SET value=value+1; END");
     }
-    private ContentValues deleted;
+    private void createTools(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE trash(uid TEXT PRIMARY KEY,day TEXT NOT NULL,kind TEXT NOT NULL," +
+                "category TEXT NOT NULL,cents INTEGER NOT NULL,note TEXT NOT NULL,tag TEXT NOT NULL,deleted_at INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE templates(uid TEXT PRIMARY KEY,kind TEXT NOT NULL,category TEXT NOT NULL," +
+                "cents INTEGER NOT NULL,note TEXT NOT NULL,position INTEGER NOT NULL)");
+        for(String op:new String[]{"INSERT","UPDATE","DELETE"})
+            db.execSQL("CREATE TRIGGER revision_templates_"+op+" AFTER "+op+
+                    " ON templates BEGIN UPDATE backup_revision SET value=value+1; END");
+        // Merging a backup may bring back an entry that is still in the local bin.
+        db.execSQL("CREATE TRIGGER clear_restored AFTER INSERT ON entries WHEN new.uid IS NOT NULL " +
+                "BEGIN DELETE FROM trash WHERE uid=new.uid; END");
+    }
+    private void purgeExpired(SQLiteDatabase db) {
+        db.delete("trash","deleted_at<=?",new String[]{Long.toString(System.currentTimeMillis()-30L*86400000)});
+    }
+    @Override public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        if(!db.isReadOnly())purgeExpired(db);
+    }
     private void createRevision(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE backup_revision(value INTEGER NOT NULL)");
         db.execSQL("INSERT INTO backup_revision VALUES(0)");
@@ -67,6 +85,7 @@ final class Books extends SQLiteOpenHelper {
         createEditorTables(db);
         createSortTable(db);
         createSettingsTable(db);
+        createTools(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN tag TEXT NOT NULL DEFAULT ''");
@@ -86,6 +105,7 @@ final class Books extends SQLiteOpenHelper {
             }
             createSettingsTable(db);
         }
+        if(oldVersion<10 && newVersion>=10)createTools(db);
     }
     static String group(String category) {
         switch(category) {
@@ -266,36 +286,94 @@ final class Books extends SQLiteOpenHelper {
         }
         return list;
     }
-    synchronized boolean remove(long id) {
+    boolean remove(String uid) {
         SQLiteDatabase db=getWritableDatabase();
-        String[] args={Long.toString(id)};
-        ContentValues record=new ContentValues();
         db.beginTransaction();
-        try(Cursor c=db.rawQuery("SELECT * FROM entries WHERE id=?",args)){
-            if(!c.moveToFirst())return false;
-            android.database.DatabaseUtils.cursorRowToContentValues(c,record);
-            if(db.delete("entries","id=?",args)!=1)return false;
+        try {
+            db.execSQL("INSERT INTO trash SELECT uid,day,kind,category,cents,note,tag,? FROM entries WHERE uid=?",
+                    new Object[]{System.currentTimeMillis(),uid});
+            if(db.delete("entries","uid=?",new String[]{uid})!=1)return false;
             db.setTransactionSuccessful();
-        }finally{db.endTransaction();}
-        deleted=record;
-        return true;
+            return true;
+        } finally {db.endTransaction();}
     }
-    synchronized boolean undo(long id) {
-        if(deleted==null||deleted.getAsLong("id")!=id)return false;
+    boolean restoreDeleted(String uid) {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
-        try(Cursor c=db.rawQuery("SELECT id,uid FROM entries WHERE id=? OR uid=?",
-                new String[]{Long.toString(id),deleted.getAsString("uid")})){
-            ContentValues copy=new ContentValues(deleted);
-            boolean restored=false;
-            while(c.moveToNext()){
-                if(c.getLong(0)==id)copy.remove("id");
-                if(deleted.getAsString("uid").equals(c.getString(1)))restored=true;
+        try {
+            purgeExpired(db);
+            ContentValues values=new ContentValues();
+            try(Cursor c=db.rawQuery("SELECT uid,day,kind,category,cents,note,tag FROM trash WHERE uid=?",new String[]{uid})){
+                if(!c.moveToFirst())return false;
+                android.database.DatabaseUtils.cursorRowToContentValues(c,values);
             }
-            if(!restored)db.insertOrThrow("entries",null,copy);
+            // A new integer id avoids conflicts after a delete and another save.
+            db.insertOrThrow("entries",null,values);
             db.setTransactionSuccessful();
-        }finally{db.endTransaction();}
-        deleted=null;
+            return true;
+        } finally {db.endTransaction();}
+    }
+    JSONArray savedRows(boolean bin) throws JSONException {
+        SQLiteDatabase db=getWritableDatabase();
+        if(bin)purgeExpired(db);
+        String sql=bin?"SELECT uid,kind,category,cents,note,day,deleted_at FROM trash ORDER BY deleted_at DESC":
+                "SELECT uid,kind,category,cents,note FROM templates ORDER BY position,rowid";
+        JSONArray result=new JSONArray();
+        try(Cursor c=db.rawQuery(sql,null)){
+            while(c.moveToNext()){
+                JSONObject row=new JSONObject().put("uid",c.getString(0)).put("kind",c.getString(1))
+                        .put("category",c.getString(2)).put("cents",c.getLong(3)).put("note",c.getString(4));
+                if(bin)row.put("day",c.getString(5)).put("deletedAt",c.getLong(6));
+                result.put(row);
+            }
+        }
+        return result;
+    }
+    boolean storeTemplate(JSONObject item) throws JSONException {
+        String uid=item.optString("uid",""),kind=item.getString("kind");
+        String category=item.getString("category").trim(),note=item.getString("note").trim();
+        long cents=item.getLong("cents");
+        if(!("in".equals(kind)||"out".equals(kind))||category.isEmpty()||category.length()>16||
+                note.length()>300||cents<=0||cents>99999999999L)return false;
+        SQLiteDatabase db=getWritableDatabase();
+        if(uid.isEmpty()){
+            db.execSQL("INSERT INTO templates SELECT lower(hex(randomblob(16))),?,?,?,?,COALESCE(MAX(position),-1)+1 FROM templates",
+                    new Object[]{kind,category,cents,note});
+            return true;
+        }
+        ContentValues values=new ContentValues();
+        values.put("kind",kind);values.put("category",category);values.put("cents",cents);values.put("note",note);
+        return db.update("templates",values,"uid=?",new String[]{uid})==1;
+    }
+    boolean sortTemplates(JSONArray ids) throws JSONException {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if(android.database.DatabaseUtils.queryNumEntries(db,"templates")!=ids.length())return false;
+            java.util.Set<String> seen=new java.util.HashSet<>();
+            for(int i=0;i<ids.length();i++){
+                String uid=ids.getString(i);
+                ContentValues values=new ContentValues();
+                values.put("position",i);
+                if(!seen.add(uid)||db.update("templates",values,"uid=?",new String[]{uid})!=1)return false;
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } finally {db.endTransaction();}
+    }
+    JSONObject limits() throws JSONException {
+        JSONObject result=new JSONObject();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT substr(key,7),CAST(value AS INTEGER) FROM settings WHERE key GLOB 'limit:*'",null)){
+            while(c.moveToNext())if(c.getLong(1)>0)result.put(c.getString(0),c.getLong(1));
+        }
+        return result;
+    }
+    boolean setLimit(String name,long cents){
+        if(name.isEmpty()||name.length()>16||cents<0||cents>99999999999L)return false;
+        String key="limit:"+group(name);
+        SQLiteDatabase db=getWritableDatabase();
+        if(cents==0)db.delete("settings","key=?",new String[]{key});
+        else db.execSQL("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",new Object[]{key,Long.toString(cents)});
         return true;
     }
     boolean changeCategory(String kind,String from,String to) {
@@ -315,6 +393,10 @@ final class Books extends SQLiteOpenHelper {
                     ContentValues values=new ContentValues();
                     values.put("category",to);
                     db.update("entries",values,"kind=? AND category=?",key);
+                    db.update("templates",values,"kind=? AND category=?",key);
+                    db.update("trash",values,"kind=? AND category=?",key);
+                    if("out".equals(kind))db.execSQL("UPDATE OR REPLACE settings SET key=? WHERE key=?",
+                            new Object[]{"limit:"+to,"limit:"+from});
                     db.execSQL("UPDATE OR IGNORE pins SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
                     db.execSQL("UPDATE OR IGNORE category_order SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
                     db.execSQL("UPDATE OR IGNORE hidden_categories SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});

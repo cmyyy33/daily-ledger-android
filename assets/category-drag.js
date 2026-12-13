@@ -22,7 +22,7 @@ function bindCategory(button,name,onTap,onMenu,onDrop){
     function preview(){
         if(!press||!ghost)return;
         if(!button.isConnected||!button.getClientRects().length){reset();return}
-        const scroller=button.closest('.categoryScroll');
+        const scroller=button.closest('.categoryScroll,.templateList');
         if(scroller){
             const r=scroller.getBoundingClientRect(),y=press.y;
             if(y<r.top+32)scroller.scrollTop-=8;
@@ -55,6 +55,7 @@ function bindCategory(button,name,onTap,onMenu,onDrop){
             if(h.lastElementChild&&!h.lastElementChild.dataset.category)h.lastElementChild.style.order=press.items.length;
             ghost=button.cloneNode(true);ghost.removeAttribute('data-category');ghost.className='categoryGhost';
             ghost.setAttribute('aria-hidden','true');ghost.style.width=r.width+'px';
+            if(h.classList.contains('templateList'))ghost.classList.add('templateGhost');
             document.body.append(ghost);button.classList.add('dragSource');frame=requestAnimationFrame(preview);
         }
         if(ghost){ghost.style.left=x+'px';ghost.style.top=y+'px';}

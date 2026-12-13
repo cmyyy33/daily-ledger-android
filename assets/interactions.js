@@ -80,7 +80,8 @@ function openActionMenu(anchor,label,choices){
 function bindRecord(button,row){
     bindHold(button,()=>openReceipt(row),()=>openActionMenu(button,'账目操作',[
         ['删除',()=>deleteEntry(row)],['修改',()=>{homeScroll=scrollY;openEditor(row)}],['查看明细',()=>openReceipt(row)],
-        ['再记一笔',()=>{homeScroll=scrollY;openEditor(row,true)}]
+        ['再记一笔',()=>{homeScroll=scrollY;openEditor(row,true)}],
+        ['存为模板',()=>templateDialog(row,false)]
     ]));
 }
 function bindHold(button,onTap,onHold){
@@ -114,14 +115,14 @@ function actionNotice(text,label,onAction){
     actionTimer=setTimeout(dismissActionNotice,5000);
 }
 function deleteEntry(row){
-    if(!row||!Ledger.remove(row.id)){cue('alert');notice('删除失败，请重试');return}
+    if(!row||!Ledger.remove(row.uid)){cue('alert');notice('删除失败，请重试');return}
     if(topPage()?.type==='receipt'&&topPage().row.id===row.id)pages.pop();
     if(!$('editor').hidden){edit=null;Ledger.storeDraft('');lastDraft='';show('editor',false)}
     if(!$('home').hidden&&!topPage())draw();
     else renderRoute();
     cue('erase');
     actionNotice('已删除'+row.category+' ¥'+money(row.cents),'撤销',()=>{
-        if(!Ledger.undoRemove(row.id)){notice('恢复失败');return}
+        if(!Ledger.restoreDeleted(row.uid)){notice('恢复失败');return}
         if($('editor').hidden)renderRoute();
         notice('已恢复');cue('saved');
     });

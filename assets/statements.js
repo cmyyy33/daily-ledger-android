@@ -23,6 +23,12 @@ function renderRoute(){
     const back=action('←',popPage,'back');back.setAttribute('aria-label','返回');
     header.append(back);host.className=page.type;host.replaceChildren(header,body);
     try{
+        if(page.type==='trash')trashPage(header,body);
+        if(page.type==='templates')templatesPage(header,body);
+        if(page.type==='budgets')budgetsPage(page,header,body);
+        if(page.type==='heat')heatPage(page,header,body);
+        if(page.type==='day')dayPage(page,header,body);
+        if(page.type==='food')foodPage(page,header,body);
         if(page.type==='fx')exchangePage(page,header,body);
         if(page.type==='receipt')receiptPage(page.row,header,body);
         if(page.type==='bills')billIndex(page,header,body);

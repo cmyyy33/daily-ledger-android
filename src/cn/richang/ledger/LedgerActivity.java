@@ -34,6 +34,8 @@ public class LedgerActivity extends Activity {
     private DailyBackup daily;
     private LedgerFiles files;
     private Bundle pendingStorage;
+    private volatile Uri lastExportUri;
+    private volatile String lastExportMime, lastExportName;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         daily=new DailyBackup(this);
@@ -186,8 +188,15 @@ public class LedgerActivity extends Activity {
             }
             LedgerFiles.Saved saved=files.publish(stage,LedgerFiles.name(prefix,backup?".ledger":".csv"),
                     backup?"application/octet-stream":"text/csv",null);
+            boolean canShare="content".equals(saved.uri.getScheme());
+            if(canShare){
+                lastExportUri=saved.uri;
+                lastExportMime=backup?"application/octet-stream":"text/csv";
+                lastExportName=saved.name;
+            }
             getSharedPreferences("exports",0).edit().putString("last",saved.name).apply();
-            evaluate(backup?"refreshBackupStatus();if($('filesPanel').open)requestBackupCheck()":"refreshBackupStatus()");
+            evaluate((backup?"refreshBackupStatus();if($('filesPanel').open)requestBackupCheck();":"refreshBackupStatus();")
+                    +"if(window.onExportSaved)onExportSaved("+JSONObject.quote(saved.name)+","+canShare+")");
             message("已保存到 "+LedgerFiles.FOLDER+saved.name);
         }catch(Exception e){message("导出失败，请检查手机存储空间和下载目录");}
         finally{if(stage!=null)stage.delete();}
@@ -268,6 +277,19 @@ public class LedgerActivity extends Activity {
         }
         @JavascriptInterface public String backupStatus(){return daily.status();}
         @JavascriptInterface public String lastExport(){return getSharedPreferences("exports",0).getString("last","");}
+        @JavascriptInterface public boolean canShareLastExport(){return lastExportUri!=null&&lastExportMime!=null;}
+        @JavascriptInterface public void shareLastExport(){
+            Uri uri=lastExportUri;String mime=lastExportMime,name=lastExportName;
+            if(uri==null||mime==null){message("请先导出一份备份或明细");return;}
+            runOnUiThread(()->{
+                Intent send=new Intent(Intent.ACTION_SEND).setType(mime)
+                    .putExtra(Intent.EXTRA_STREAM,uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(android.content.ClipData.newRawUri(name!=null?name:"",uri));
+                try{startActivity(Intent.createChooser(send,"分享 "+(name!=null?name:"导出文件")));}
+                catch(android.content.ActivityNotFoundException e){message("未找到可分享的应用");}
+            });
+        }
         @JavascriptInterface public void autoBackup(String action){
             if("on".equals(action))requestStorage("on","","","");
             else if("off".equals(action))fileWorker.execute(()->{daily.enabled(false);sendBackupCheck();});
@@ -321,6 +343,11 @@ public class LedgerActivity extends Activity {
         }
         @JavascriptInterface public String recentNotes(String query,int limit){
             return Books.get(LedgerActivity.this).recentNotes(query,limit).toString();
+        }
+        @JavascriptInterface public boolean removeNote(String note){
+            boolean removed=Books.get(LedgerActivity.this).removeNote(note);
+            if(removed)queueBackup();
+            return removed;
         }
         @JavascriptInterface public long save(String json){
             long id;

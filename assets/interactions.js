@@ -13,9 +13,9 @@ document.addEventListener('click',e=>{
     if(!b||b.id==='save'||b.closest('.wheel')||b.matches('[data-delete],#remove'))return;
     if(b.closest('#keypad')&&!b.closest('.keyDate')){
         cue(b.textContent==='⌫'?'erase':(/^\d$|^\.$/.test(b.textContent)?'type':'choose'));
-    }else if(b.closest('#choices,#meals,#kinds,#chartScale,#periodStrip,#scales,#sorter,.segment,.miniOp'))cue('choose');
+    }else if(b.closest('#choices,#meals,#kinds,#chartScale,#periodStrip,#scales,#sorter,.segment,.miniOp,.periodStep'))cue('choose');
     else if(b.closest('.back,#close,#chartBack,#dateCancel'))cue('back');
-    else if(b.closest('nav,.quickLinks,.record,.reportRow,.billLine,.rankRow,.keyDate,.calendar'))cue('navigate');
+    else if(b.closest('nav,.quickLinks,.record,.reportRow,.billLine,.rankRow,.ringAction,.keyDate,.calendar'))cue('navigate');
     else cue('tap');
 },true);
 document.addEventListener('input',e=>{
@@ -58,7 +58,7 @@ function openActionMenu(anchor,label,choices){
     for(const [name,fn] of choices){
         const option=action(name,()=>{dismissRowMenu();fn()});
         option.setAttribute('role','menuitem');
-        if(name==='删除')option.dataset.delete='';
+        if(name.startsWith('删除'))option.dataset.delete='';
         panel.append(option);
     }
     // A WebView can retarget the long press's release click to the newly opened

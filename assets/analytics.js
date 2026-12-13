@@ -63,7 +63,7 @@ function controls(start,end){
     }
 }
 function plot(host,keys,values,mean,list,kind,unit,fill=false){
-    if(host.querySelector('.plotTip'))dismissTip();
+    if(host.querySelector('.plotTip'))dismissTip(true);
     host.replaceChildren();host.classList.add('linePlot');
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 350 124');svg.setAttribute('aria-label','收支趋势，可点选数据查看构成');
@@ -72,21 +72,22 @@ function plot(host,keys,values,mean,list,kind,unit,fill=false){
         const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);
         if(label!==undefined)n.textContent=label;svg.append(n);return n;
     }
-    for(const level of [0,max])shape('line',{x1:7,x2:343,y1:y(level),y2:y(level),stroke:'#b9b9b9','stroke-width':.6});
-    shape('line',{x1:7,x2:343,y1:y(Math.min(max,mean)),y2:y(Math.min(max,mean)),stroke:'#ccc','stroke-dasharray':'6 4','stroke-width':.6});
+    for(const level of [0,max])shape('line',{class:'gridLine',x1:7,x2:343,y1:y(level),y2:y(level),stroke:'#b9b9b9','stroke-width':.6});
+    shape('line',{class:'meanLine',x1:7,x2:343,y1:y(Math.min(max,mean)),y2:y(Math.min(max,mean)),stroke:'#ccc','stroke-dasharray':'6 4','stroke-width':.6});
     shape('text',{x:345,y:15,'text-anchor':'end'},numberText(Math.max(...values)));
     if(fill)shape('polygon',{points:x(0)+',101 '+values.map((v,i)=>x(i)+','+y(v)).join(' ')+' '+x(values.length-1)+',101',fill:'#fff0a8'});
     shape('polyline',{points:values.map((v,i)=>x(i)+','+y(v)).join(' '),stroke:'#414141','stroke-width':1,fill:'none'});
     const skip=Math.ceil((keys.length-1)/8);
     keys.forEach((k,i)=>{
-        shape('circle',{cx:x(i),cy:y(values[i]),r:2.7,fill:values[i]?'#f8dc66':'white',stroke:'#383838','stroke-width':.8});
+        shape('circle',{class:values[i]?'plotDot hasValue':'plotDot',cx:x(i),cy:y(values[i]),r:2.7,fill:values[i]?'#f8dc66':'white',stroke:'#383838','stroke-width':.8});
         if(i===keys.length-1||(i%skip===0&&i<keys.length-2))shape('text',{x:x(i),y:117,'text-anchor':'middle'},unit==='week'?['一','二','三','四','五','六','日'][i]:k.length===4?k:k.slice(-2));
     });
     host.append(svg);
     let lastIndex=-1;
-    function inspect(i){
+    function inspect(i,silent=false){
         if(i===lastIndex&&host.querySelector('.plotTip'))return;
-        dismissTip();lastIndex=i;tick();
+        dismissTip(true);lastIndex=i;if(!silent)tick();
+        if(host.id==='trend')chart.point=keys[i];
         const matches=list.filter(r=>r.day.startsWith(keys[i])).sort((a,b)=>b.cents-a.cents||b.id-a.id);
         const tip=el('div','plotTip');tip.setAttribute('role','status');
         const type=kind==='out'?'支出':'收入';
@@ -95,7 +96,7 @@ function plot(host,keys,values,mean,list,kind,unit,fill=false){
             tip.append(el('b','','最大3笔交易'));
             for(const r of matches.slice(0,3)){
                 const line=el('button','tipItem');line.append(el('small','',r.day.slice(2).replaceAll('-','/')),el('span','',r.note||r.category),el('strong','',numberText(r.cents)));
-                line.onclick=()=>{dismissTip();openReceipt(r)};tip.append(line);
+                line.onclick=()=>{dismissTip(true);openReceipt(r)};tip.append(line);
             }
             tip.append(action(({4:'当年',7:'当月',10:'当日'}[keys[i].length])+'总'+type+'　'+numberText(values[i])+'　›',()=>{
                 const linked=host.id==='trend'&&chart.linked;
@@ -136,16 +137,21 @@ function plot(host,keys,values,mean,list,kind,unit,fill=false){
     };
     svg.onpointermove=e=>{if(svg.hasPointerCapture(e.pointerId))fromPointer(e)};
     svg.onpointerup=e=>{if(svg.hasPointerCapture(e.pointerId))fromPointer(e)};
-    svg.onpointercancel=dismissTip;
+    svg.onpointercancel=()=>dismissTip(false);
     svg.tabIndex=0;svg.setAttribute('role','slider');svg.setAttribute('aria-label','逐点查看收支');
     svg.setAttribute('aria-valuemin',1);svg.setAttribute('aria-valuemax',keys.length);
     svg.onkeydown=e=>{if(['ArrowRight','ArrowLeft','Enter'].includes(e.key)){e.preventDefault();inspect(Math.max(0,Math.min(keys.length-1,lastIndex+(e.key==='ArrowLeft'?-1:1))))}};
+    if(host.id==='trend'&&chart.point){
+        const savedIdx=keys.indexOf(chart.point);
+        if(savedIdx>=0)requestAnimationFrame(()=>{if(svg.isConnected)inspect(savedIdx,true)});
+        else chart.point=null;
+    }
 }
 let activePlotTip=null;
 function positionPlotTip(){
     if(!activePlotTip)return;
     const {host,svg,marker,tip}=activePlotTip;
-    if(!tip.isConnected||!svg.getClientRects().length){dismissTip();return}
+    if(!tip.isConnected||!svg.getClientRects().length){dismissTip(true);return}
     const box=host.getBoundingClientRect(),graph=svg.getBoundingClientRect(),dot=marker.getBoundingClientRect();
     const anchor=(dot.left+dot.right)/2-box.left;
     const left=Math.max(2,Math.min(box.width-tip.offsetWidth-2,anchor-tip.offsetWidth/2));
@@ -161,7 +167,8 @@ function positionPlotTip(){
 }
 window.addEventListener('resize',positionPlotTip);
 window.addEventListener('scroll',positionPlotTip,{passive:true});
-function dismissTip(){
+function dismissTip(keepPoint=false){
+    if(keepPoint!==true&&activePlotTip?.host?.id==='trend')chart.point=null;
     if(!activePlotTip)return false;
     activePlotTip.marker.remove();activePlotTip.tip.remove();activePlotTip=null;return true;
 }
@@ -174,16 +181,19 @@ function rankRow(name,icon,cents,total,action,day,largest=total){
     body.append(line,bar);if(day)body.append(el('small','muted',day));
     row.append(iconBadge(icon),body);if(action)row.onclick=action;return row;
 }
-function donut(groups,total,label,host=$('pie')){
+function donut(groups,total,label,host=$('pie'),onSelect=null){
     host.replaceChildren();
     if(!total){host.append(el('p','muted','该时段暂无记录'));return}
     const circle=el('div','donut'),center=el('div'),legend=el('div','ringLegend');
     center.append(el('span','',label),el('b','',numberText(total)));circle.append(center);
     let stop=0;const slices=[];
     groups.forEach(([name,cents],i)=>{
-        const part=cents/total*100,color=palette[i%palette.length];
+        let colorIdx=i%palette.length;
+        if(i===groups.length-1&&groups.length>1&&colorIdx===0)colorIdx=1;
+        const part=cents/total*100,color=palette[colorIdx];
         slices.push(color+' '+stop+'% '+(stop+part)+'%');stop+=part;
-        const line=el('div','ringItem'),dot=el('i','dot');dot.style.background=color;
+        const line=onSelect?action('',()=>onSelect(name),'ringItem ringAction'):el('div','ringItem');
+        const dot=el('i','dot');dot.style.background=color;
         line.append(dot,el('span','',name),el('b','',part.toFixed(1)+'%'));legend.append(line);
     });
     circle.style.background='conic-gradient('+slices.join(',')+')';host.append(circle,legend);
@@ -227,14 +237,18 @@ function drawCharts(){
     if(detail){
         selected.sort((a,b)=>chart.sort==='amount'?b.cents-a.cents||b.id-a.id:b.day.localeCompare(a.day)||b.id-a.id);
         const biggest=selected.reduce((max,r)=>Math.max(max,r.cents),1);
-        for(const r of (chart.expanded?selected:selected.slice(0,3)))host.append(rankRow(r.note||r.category,r.category,r.cents,subtotal,()=>openReceipt(r),prettyDay(r.day).split(' ')[0],biggest));
+        for(const r of (chart.expanded?selected:selected.slice(0,3))){
+            const dayText=prettyDay(r.day).split(' ')[0];
+            host.append(rankRow(r.note||r.category,r.category,r.cents,subtotal,()=>openReceipt(r),r.note?r.category+' · '+dayText:dayText,biggest));
+        }
         if(selected.length>3){const more=el('button','expandRank',chart.expanded?'收起排行 ⌃':'展开全部 ﹀');more.onclick=()=>{chart.expanded=!chart.expanded;drawCharts()};host.append(more)}
         const hasLegacyTags=selected.some(r=>r.tag);
         const groups=grouped(selected,r=>hasLegacyTags?(r.tag?'#'+r.tag:'未标记'):(r.note||'未填备注'));
         $('pieTitle').textContent=hasLegacyTags?'标签排行榜':'备注排行榜';donut(groups,subtotal,'总'+type);
         for(const [name,cents] of groups)$('tagList').append(rankRow(name,chart.group,cents,subtotal));
     }else{
-        for(const [name,cents] of groups)host.append(rankRow(name,name,cents,subtotal,()=>{chart.group=name;chart.expanded=false;drawCharts();window.scrollTo(0,0)}));
-        $('pieTitle').textContent='分类占比';donut(groups,subtotal,'总'+type);
+        const openGroup=name=>{chart.group=name;chart.point=null;chart.expanded=false;drawCharts();window.scrollTo(0,0)};
+        for(const [name,cents] of groups)host.append(rankRow(name,name,cents,subtotal,()=>openGroup(name)));
+        $('pieTitle').textContent='分类占比';donut(groups,subtotal,'总'+type,$('pie'),openGroup);
     }
 }

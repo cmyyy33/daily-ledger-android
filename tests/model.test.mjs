@@ -70,3 +70,48 @@ test('fxCnyCents converts non-CNY pairs accurately to CNY cents', () => {
     assert.equal(ctx.fxCnyCents({ quote, from: 'EUR', to: 'USD', amount: '9' }), 7200);
     assert.equal(ctx.fxCnyCents({ quote, from: 'USD', to: 'CNY', amount: 'abc' }), 0);
 });
+
+test('preferredMeal selects breakfast, lunch, or dinner by time and falls back when hidden', () => {
+    const all = ['早餐', '午餐', '晚餐'];
+    assert.equal(ctx.preferredMeal(all, 7, 30), '早餐');
+    assert.equal(ctx.preferredMeal(all, 10, 29), '早餐');
+    assert.equal(ctx.preferredMeal(all, 10, 30), '午餐');
+    assert.equal(ctx.preferredMeal(all, 13, 0), '午餐');
+    assert.equal(ctx.preferredMeal(all, 16, 29), '午餐');
+    assert.equal(ctx.preferredMeal(all, 16, 30), '晚餐');
+    assert.equal(ctx.preferredMeal(all, 21, 0), '晚餐');
+    assert.equal(ctx.preferredMeal(['午餐', '晚餐'], 8, 0), '午餐');
+    assert.equal(ctx.preferredMeal([], 12, 0), '');
+});
+
+test('appendExpressionKey prevents duplicate dots, replaces trailing operators, and handles replace mode', () => {
+    assert.equal(ctx.appendExpressionKey('', '＋'), '');
+    assert.equal(ctx.appendExpressionKey('', '.'), '0.');
+    assert.equal(ctx.appendExpressionKey('15＋', '−'), '15−');
+    assert.equal(ctx.appendExpressionKey('15−', '×'), '15×');
+    assert.equal(ctx.appendExpressionKey('12.5', '.'), '12.5');
+    assert.equal(ctx.appendExpressionKey('12.5＋3', '.'), '12.5＋3.');
+    assert.equal(ctx.appendExpressionKey('12.5＋', '.'), '12.5＋0.');
+    assert.equal(ctx.appendExpressionKey('25.00', '8', true), '8');
+    assert.equal(ctx.appendExpressionKey('25.00', '.', true), '0.');
+    assert.equal(ctx.appendExpressionKey('25.00', '＋', true), '25.00＋');
+    assert.equal(ctx.appendExpressionKey('12.5', '⌫'), '12.');
+});
+
+test('all frontend asset scripts parse without syntax errors', () => {
+    const scripts = [
+        'assets/model.js',
+        'assets/icons.js',
+        'assets/analytics.js',
+        'assets/statements.js',
+        'assets/interactions.js',
+        'assets/pickers.js',
+        'assets/exchange.js',
+        'assets/category-drag.js',
+        'assets/book.js',
+    ];
+    for (const file of scripts) {
+        const code = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        assert.doesNotThrow(() => new vm.Script(code, { filename: file }));
+    }
+});

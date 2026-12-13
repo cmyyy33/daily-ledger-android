@@ -48,4 +48,28 @@ function localISO(date=new Date()) {
     return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 }
 const money = cents => (cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function preferredMeal(meals, hour=new Date().getHours(), minute=new Date().getMinutes()) {
+    if (!meals || !meals.length) return '';
+    const mins = hour * 60 + minute;
+    const target = mins < 630 ? '早餐' : mins < 990 ? '午餐' : '晚餐';
+    return meals.includes(target) ? target : meals[0];
+}
+function appendExpressionKey(current, key, replace=false) {
+    const isOp = k => /^[＋−×÷+\-*/]$/.test(k);
+    if (key === '⌫') return current.slice(0, -1);
+    let base = current;
+    if (replace && /^[0-9.]$/.test(key)) base = '';
+    if (isOp(key)) {
+        if (!base) return '';
+        if (isOp(base.slice(-1))) return base.slice(0, -1) + key;
+        return base.length < 60 ? base + key : base;
+    }
+    if (key === '.') {
+        const lastNum = base.split(/[＋−×÷+\-*/]/).pop();
+        if (lastNum.includes('.')) return base;
+        if (!lastNum) return base.length + 2 <= 60 ? base + '0.' : base;
+    }
+    return base.length < 60 ? base + key : base;
+}
+
 

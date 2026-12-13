@@ -1,0 +1,14 @@
+<resources>
+    <color name="icon_bg">#F5D76C</color>
+    <color name="widget_bg">#1D1D21</color>
+    <color name="widget_header_bg">#2C2618</color>
+    <color name="widget_header_text">#F5EFD9</color>
+    <color name="widget_body_text">#ECEAE4</color>
+    <color name="widget_row_text">#ECEAE4</color>
+    <color name="widget_empty_text">#9B9890</color>
+    <color name="widget_divider">#2B2B2F</color>
+    <color name="widget_bar">#D8B847</color>
+    <color name="widget_icon_bg">#2A2A30</color>
+    <color name="widget_icon_fill">#D8B847</color>
+    <color name="widget_icon_stroke">#D5D1C8</color>
+</resources>

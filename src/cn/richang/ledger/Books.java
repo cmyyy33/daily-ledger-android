@@ -148,6 +148,34 @@ final class Books extends SQLiteOpenHelper {
         }
         return result;
     }
+    boolean removeNote(String note) {
+        if (note == null || note.isEmpty()) return false;
+        return getWritableDatabase().delete("note_history", "note=?", new String[]{note}) > 0;
+    }
+    static void appendSearch(StringBuilder sql, java.util.List<String> args, String search) {
+        if (search == null) return;
+        String raw = search.trim();
+        if (raw.isEmpty()) return;
+        sql.append(" AND (instr(lower(note),lower(?))>0 OR instr(lower(category),lower(?))>0"
+                + " OR (kind='out' AND category IN ('早餐','午餐','晚餐') AND instr('餐饮',?)>0)");
+        args.add(raw);
+        args.add(raw);
+        args.add(raw);
+        String clean = raw.replace("¥", "").replace("￥", "").replace(",", "").trim();
+        try {
+            if (clean.matches("\\d{1,9}\\.?")) {
+                long yuan = Long.parseLong(clean.replace(".", ""));
+                sql.append(" OR cents BETWEEN ? AND ?");
+                args.add(Long.toString(yuan * 100L));
+                args.add(Long.toString(yuan * 100L + 99L));
+            } else if (clean.matches("\\d{0,9}\\.\\d{1,2}")) {
+                long exact = new BigDecimal(clean).movePointRight(2).longValueExact();
+                sql.append(" OR cents=?");
+                args.add(Long.toString(exact));
+            }
+        } catch (RuntimeException ignored) {}
+        sql.append(")");
+    }
     JSONArray entries(String period, String search) throws JSONException {
         return queryEntries("day LIKE ?",new String[]{period+"%"},search);
     }
@@ -158,16 +186,11 @@ final class Books extends SQLiteOpenHelper {
     }
     private JSONArray queryEntries(String condition,String[] baseArgs,String search) throws JSONException {
         JSONArray result = new JSONArray();
-        String sql = "SELECT id, day, kind, category, cents, note, tag, uid FROM entries WHERE "+condition;
-        String[] args = baseArgs;
-        if (search != null && !search.isEmpty()) {
-            sql += " AND (instr(lower(note),lower(?))>0 OR instr(lower(category),lower(?))>0)";
-            args = Arrays.copyOf(baseArgs, baseArgs.length + 2);
-            args[baseArgs.length] = search;
-            args[baseArgs.length + 1] = search;
-        }
-        sql += " ORDER BY day DESC,id DESC";
-        try (Cursor cursor = getReadableDatabase().rawQuery(sql, args)) {
+        StringBuilder sql = new StringBuilder("SELECT id, day, kind, category, cents, note, tag, uid FROM entries WHERE ").append(condition);
+        java.util.ArrayList<String> args = new java.util.ArrayList<>(Arrays.asList(baseArgs));
+        appendSearch(sql, args, search);
+        sql.append(" ORDER BY day DESC,id DESC");
+        try (Cursor cursor = getReadableDatabase().rawQuery(sql.toString(), args.toArray(new String[0]))) {
             while(cursor.moveToNext()) {
                 String category = cursor.getString(3);
                 result.put(new JSONObject().put("id",cursor.getLong(0)).put("day",cursor.getString(1))
@@ -293,12 +316,12 @@ final class Books extends SQLiteOpenHelper {
                     values.put("category",to);
                     db.update("entries",values,"kind=? AND category=?",key);
                     db.execSQL("UPDATE OR IGNORE pins SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
-                    db.delete("pins","kind=? AND name=?",key);
                     db.execSQL("UPDATE OR IGNORE category_order SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
-                    db.delete("category_order","kind=? AND name=?",key);
                     db.execSQL("UPDATE OR IGNORE hidden_categories SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
-                    db.delete("hidden_categories","kind=? AND name=?",key);
                 }
+                db.delete("pins","kind=? AND name=?",key);
+                db.delete("category_order","kind=? AND name=?",key);
+                db.delete("hidden_categories","kind=? AND name=?",key);
             }
             db.setTransactionSuccessful();
             return true;

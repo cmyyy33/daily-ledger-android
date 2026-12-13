@@ -137,14 +137,12 @@ final class Transfers {
     }
     static void report(SQLiteDatabase db,OutputStream stream,String start,String end,String search) throws Exception {
         boolean all=start==null||start.isEmpty()||end==null||end.isEmpty();
-        boolean hasSearch=search!=null&&!search.isEmpty();
         StringBuilder sql=new StringBuilder("SELECT day,kind,category,cents,note FROM entries WHERE ");
         sql.append(all?"1=1":"day BETWEEN ? AND ?");
-        if(hasSearch)sql.append(" AND (instr(lower(note),lower(?))>0 OR instr(lower(category),lower(?))>0)");
-        sql.append(" ORDER BY day DESC,id DESC");
         java.util.ArrayList<String> args=new java.util.ArrayList<>();
         if(!all){args.add(start);args.add(end);}
-        if(hasSearch){args.add(search);args.add(search);}
+        Books.appendSearch(sql,args,search);
+        sql.append(" ORDER BY day DESC,id DESC");
         try(BufferedWriter out=new BufferedWriter(new OutputStreamWriter(stream,StandardCharsets.UTF_8));
             Cursor c=db.rawQuery(sql.toString(),args.toArray(new String[0]))){
             out.write("\ufeff日期,类型,类别,金额（元）,备注\r\n");

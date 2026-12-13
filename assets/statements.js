@@ -8,7 +8,7 @@ function prettyDay(iso,year=true){
 }
 function pushPage(page){
     if(topPage())topPage().scroll=window.scrollY;else homeScroll=window.scrollY;
-    dismissTip();pages.push(page);renderRoute();
+    dismissTip(true);pages.push(page);renderRoute();
 }
 function popPage(){pages.pop();renderRoute()}
 function openReceipt(row){pushPage({type:'receipt',row})}
@@ -97,8 +97,8 @@ function metric(label,cents){
     const cell=el('div','metric');cell.append(el('small','',label),el('strong','',money(cents)));return cell;
 }
 function reportRow(row,idx){
-    const b=el('button','reportRow'),desc=el('div','');
-    desc.append(el('strong','',row.note||row.category),el('small','',prettyDay(row.day,false).split(' ')[0]));
+    const b=el('button','reportRow'),desc=el('div',''),dayText=prettyDay(row.day,false).split(' ')[0];
+    desc.append(el('strong','',row.note||row.category),el('small','',row.note?row.category+' · '+dayText:dayText));
     if(idx)b.append(el('span','place',idx));b.append(iconBadge(row.category),desc,el('span','rowAmount',(row.kind==='out'?'−':'+')+numberText(row.cents)));b.onclick=()=>openReceipt(row);return b;
 }
 function sortedExpenses(list){return list.filter(r=>r.kind==='out').sort((a,b)=>b.cents-a.cents||b.day.localeCompare(a.day)||b.id-a.id)}

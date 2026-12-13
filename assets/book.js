@@ -22,8 +22,23 @@ const show=(id,visible)=>{$(id).hidden=!visible};
 const el=(tag,cls,content)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(content!==undefined)n.textContent=content;return n};
 function notice(message){$('toast').textContent=message;show('toast',true);clearTimeout(notice.timer);notice.timer=setTimeout(()=>show('toast',false),1800)}
 function selectTab(next){
-    if(next==='chart'&&tab==='detail'){chart.linked=true;chart.group=null;chart.expanded=false;chart.anchor=date}
+    if(next==='chart'&&tab==='detail'){chart.linked=true;chart.group=null;chart.point=null;chart.expanded=false;chart.anchor=date}
     tab=next;draw();window.scrollTo(0,0);
+}
+function stepPeriod(delta){
+    if(selectedRange)return;
+    let next;
+    if(scale==='day')next=shifted(date,delta);
+    else if(scale==='month')next=interval('month',date.slice(0,7)+'-01',delta)[0];
+    else next=interval('year',date.slice(0,4)+'-01-01',delta)[0];
+    const y=Number(next.slice(0,4));
+    if(!y||y<1000||y>9999)return;
+    const today=localISO();
+    if(scale==='month'&&next.slice(0,7)===today.slice(0,7)){date=today;explicitDateFilter=false}
+    else if(scale==='day'&&next===today){date=today;explicitDateFilter=false}
+    else if(scale==='year'&&next.slice(0,4)===today.slice(0,4)&&!explicitDateFilter){date=today}
+    else{date=next;explicitDateFilter=true}
+    homeScroll=0;draw();window.scrollTo(0,0);
 }
 function renderBudget(expenseCents){
     const bar=$('budgetBar');
@@ -57,6 +72,7 @@ function draw(){
     const p=period();
     $('periodLabel').textContent=scale==='month'?Number(p.slice(5))+'月':scale==='day'?p.slice(5):p+'年';
     if(selectedRange)$('periodLabel').textContent='选定时段';
+    show('prevPeriod',!selectedRange);show('nextPeriod',!selectedRange);
     const detail=tab==='detail';
     if(detail)document.querySelector('#home nav').hidden=false;
     show('detailPane',detail);show('chartPane',!detail);
@@ -98,6 +114,7 @@ function drawRecords(){
         for(const row of list){
             const button=el('button','record'),desc=el('span','desc'),incoming=row.kind==='in';
             desc.append(el('strong','',row.note||row.category));
+            if(row.note)desc.append(el('small','',row.category));
             button.append(iconBadge(row.category),desc,el('b',incoming?'positive':'',(incoming?'+':'−')+money(row.cents)));
             bindRecord(button,row);box.append(button);
         }
@@ -155,17 +172,19 @@ function resumeDraft(){
     $('search').value=d.search;show('searchRow',!!d.search);homeScroll=d.homeScroll;
     openEditor(seed,!d.id&&!!seed,d);
 }
+function orderedCategoryNames(targetKind,names){
+    const pinned=JSON.parse(Ledger.pins(targetKind));
+    const manual=JSON.parse(Ledger.categoryOrder(targetKind));
+    const sequence=[...new Set([...manual,...pinned,...names])].filter(n=>names.includes(n));
+    return [...sequence.filter(n=>pinned.includes(n)),...sequence.filter(n=>!pinned.includes(n))];
+}
 function refreshChoices(){
     [...$('kinds').children].forEach(b=>b.classList.toggle('on',b.dataset.kind===kind));
     const box=$('choices');box.replaceChildren();
     const saved=JSON.parse(Ledger.categories(kind));
     const hidden=new Set(JSON.parse(Ledger.hiddenCategories(kind)));
     const pinned=JSON.parse(Ledger.pins(kind));
-    const manual=JSON.parse(Ledger.categoryOrder(kind));
-    const ordered=names=>{
-        const sequence=[...new Set([...manual,...pinned,...names])].filter(n=>names.includes(n));
-        return [...sequence.filter(n=>pinned.includes(n)),...sequence.filter(n=>!pinned.includes(n))];
-    };
+    const ordered=names=>orderedCategoryNames(kind,names);
     const drop=(moved,visible,target,all)=>{
         const slots=new Set(visible);
         let i=0;
@@ -187,15 +206,19 @@ function refreshChoices(){
         const b=el('button',chosen?'on':'');b.append(iconBadge(name||'设置'),el('span','',name||'自定义'));
         const select=()=>{
             if(!name){categoryForm('');return}
-            category=meal?(meals.includes(category)?category:meals[0]||category):name;
+            category=meal?(meals.includes(category)?category:preferredMeal(meals)||category):name;
             refreshChoices();
         };
         if(name){
+            const isCustom=!meal&&!baseCats[kind].includes(name)&&saved.includes(name);
+            const isBuiltin=meal||baseCats[kind].includes(name);
             const menu=[];
-            if(!meal&&!baseCats[kind].includes(name)&&saved.includes(name))menu.push(['修改',()=>categoryForm(name)]);
-            menu.push(['移除',()=>setCategoryHidden(name,true)]);
-            menu.push(pinAction(name));
-            bindCategory(b,name,select,()=>openActionMenu(b,'分类操作',menu),(order,target)=>drop(name,order,target,[...names]));
+            if(isCustom)menu.push(['修改',()=>categoryForm(name)]);
+            if(isBuiltin||isCustom)menu.push(['移除',()=>setCategoryHidden(name,true)]);
+            if(isCustom)menu.push(['删除',()=>changeCategory(name,'')]);
+            if(isBuiltin||isCustom)menu.push(pinAction(name));
+            if(menu.length)bindCategory(b,name,select,()=>openActionMenu(b,'分类操作',menu),(order,target)=>drop(name,order,target,[...names]));
+            else b.onclick=select;
         }else b.onclick=select;
         box.append(b);
     }
@@ -211,8 +234,18 @@ function refreshChoices(){
 const mealNames=['早餐','午餐','晚餐'];
 function firstCategory(){
     const hidden=new Set(JSON.parse(Ledger.hiddenCategories(kind)));
-    return [...baseCats[kind],...JSON.parse(Ledger.categories(kind))].find(n=>!hidden.has(n)&&
-        !(kind==='out'&&mealNames.includes(n)&&hidden.has('餐饮')))||'';
+    const saved=JSON.parse(Ledger.categories(kind));
+    const meals=orderedCategoryNames(kind,mealNames).filter(n=>!hidden.has(n));
+    const topNames=[...new Set([...baseCats[kind],...saved].map(n=>kind==='out'&&mealNames.includes(n)?'餐饮':n))];
+    for(const name of orderedCategoryNames(kind,topNames)){
+        if(hidden.has(name))continue;
+        if(kind==='out'&&name==='餐饮'){
+            if(meals.length)return preferredMeal(meals);
+            continue;
+        }
+        return name;
+    }
+    return '';
 }
 function setCategoryHidden(name,hide){
     if(!Ledger.hideCategory(kind,name,hide)){notice('分类更新失败');return}
@@ -224,10 +257,21 @@ function setCategoryHidden(name,hide){
 }
 function renderShelf(){
     const host=$('hiddenList'),hidden=JSON.parse(Ledger.hiddenCategories(kind));
+    const saved=new Set(JSON.parse(Ledger.categories(kind)));
     host.replaceChildren();
     for(const name of hidden){
-        const b=action('',()=>setCategoryHidden(name,false),'restoreRow');
-        b.append(iconBadge(name),el('span','',name),el('small','','恢复'));host.append(b);
+        const isCustom=!baseCats[kind].includes(name)&&name!=='餐饮'&&saved.has(name);
+        if(isCustom){
+            const row=el('div','restoreRow restoreSplit');
+            const main=action('',()=>setCategoryHidden(name,false),'restoreMain');
+            main.append(iconBadge(name),el('span','',name),el('small','','恢复'));
+            const del=action('删除',()=>{if(changeCategory(name,''))renderShelf()},'restoreDel');
+            del.dataset.delete='';
+            row.append(main,del);host.append(row);
+        }else{
+            const b=action('',()=>setCategoryHidden(name,false),'restoreRow');
+            b.append(iconBadge(name),el('span','',name),el('small','','恢复'));host.append(b);
+        }
     }
     if(!hidden.length)host.append(el('p','muted','暂无已移除的分类'));
 }
@@ -246,11 +290,9 @@ function calcPreview(){
 let editorSeed=null,replaceAmount=false;
 function keyPress(key){
     const input=$('expression');
-    if(replaceAmount && /^[0-9.]$/.test(key))input.value=key==='.'?'0':'';
+    input.value=appendExpressionKey(input.value,key,replaceAmount);
     replaceAmount=false;
     // The keypad owns an end cursor. Android can reset an unfocused field's selection to zero.
-    if(key==='⌫')input.value=input.value.slice(0,-1);
-    else if(input.value.length<60)input.value+=key;
     input.setSelectionRange(input.value.length,input.value.length);
     input.scrollLeft=input.scrollWidth;
     calcPreview();
@@ -291,6 +333,8 @@ $('detailTab').onclick=()=>selectTab('detail');$('chartTab').onclick=()=>selectT
 $('billLink').onclick=()=>pushPage({type:'bills',mode:'month',year:date.slice(0,4)});
 $('fxLink').onclick=()=>pushPage({type:'fx',from:'USD',to:'CNY',amount:'1'});
 $('filterLink').onclick=$('period').onclick=()=>openCalendar('detail');
+$('prevPeriod').onclick=()=>stepPeriod(-1);
+$('nextPeriod').onclick=()=>stepPeriod(1);
 $('budgetBar').onclick=openBudgetDialog;
 $('searchLink').onclick=()=>{
     const next=$('searchRow').hidden;
@@ -388,10 +432,16 @@ function refreshBackupStatus(){
     $('backupState').textContent=(s.enabled?'自动备份已开启':'自动备份未开启')+' · 最近成功：'+last+(s.time?'，共 '+s.count+' 笔':'');
     $('backupError').textContent=s.error;
     const name=Ledger.lastExport();
-    $('lastExport').textContent='最近导出：'+name;show('lastExport',!!name);
+    $('lastExport').textContent='最近导出：'+name;show('lastExportRow',!!name);
+    show('shareExportBtn',!!name&&!!Ledger.canShareLastExport?.());
     show('enableBackup',!s.enabled);
     show('stopBackup',s.enabled);show('retryBackup',s.enabled&&!!s.error);
 }
+$('shareExportBtn').onclick=()=>Ledger.shareLastExport?.();
+window.onExportSaved=(name,canShare)=>{
+    refreshBackupStatus();
+    if(canShare&&!$('filesPanel').open)actionNotice('已保存 '+name,'分享',()=>Ledger.shareLastExport?.());
+};
 for(const [id,op] of [['enableBackup','on'],['stopBackup','off'],['retryBackup','retry']])
     $(id).onclick=()=>{$('backupCheck').textContent='正在检查最近备份…';Ledger.autoBackup(op)};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
@@ -418,7 +468,11 @@ function renderNotes(){
     options.replaceChildren();
     for(const text of list.slice(0,noteLimit)){
         const b=el('button','noteChip',text);
-        b.onclick=()=>{$('note').value=text;finishNote()};
+        bindHold(b,()=>{$('note').value=text;rememberDraft();finishNote()},()=>openActionMenu(b,'备注操作',[
+            ['删除此推荐',()=>{
+                if(Ledger.removeNote?.(text)){cue('erase');renderNotes();notice('已删除该条备注推荐')}
+            }]
+        ]));
         options.append(b);
     }
     if(list.length>noteLimit){
@@ -431,7 +485,7 @@ $('note').oninput=()=>{noteLimit=12;renderNotes()};
 $('note').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();cue('tap');finishNote()}};
 $('finishNote').onclick=finishNote;
 document.addEventListener('pointerdown',e=>{
-    if(!$('finishNote').hidden&&!e.target.closest('.entryMeta,#suggestPanel'))finishNote();
+    if(!$('finishNote').hidden&&!e.target.closest('.entryMeta,#suggestPanel,.rowOverlay'))finishNote();
 },true);
 $('close').onclick=()=>leaveEditor();
 $('remove').onclick=()=>deleteEntry(edit);

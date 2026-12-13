@@ -30,6 +30,7 @@ nav .active .tint{fill:#f9d963}
 .rowOverlay{position:fixed;inset:0;z-index:12;overscroll-behavior:contain;touch-action:none}
 .rowMenu{position:absolute;width:min(53vw,210px);border-radius:5px;background:#fff;box-shadow:0 6px 22px #16120930;overflow:hidden}
 .rowMenu button{display:block;width:100%;padding:14px 16px;text-align:left;font-size:16px}
+.rowMenu button[data-delete]{color:#973d26}
 .rowMenu button:active{background:#fff3bc}
 
 /* Keep native text editing in text fields, while making the rest of the UI touch-only. */
@@ -72,6 +73,10 @@ input:not([type=date]):not([type=month]),textarea,[contenteditable=true]{-webkit
 .fileAction small{display:block;color:#756c54;font-size:12px;margin-top:4px}
 .restoreRow{display:flex;align-items:center;gap:8px;background:#f8f7f3}
 .restoreRow small{margin-left:auto;color:#756128}
+.restoreSplit{padding:0;gap:0;overflow:hidden}
+.restoreMain{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:12px;text-align:left}
+.restoreMain small{margin-left:auto;color:#756128}
+.restoreDel{padding:12px 14px;color:#973d26;font-size:13px;border-left:1px solid #ebe7dc;align-self:stretch}
 #calContent>.segment{margin:0 auto 6px;width:fit-content}
 .calHint{text-align:center;font-size:12px;color:#746849;margin:4px 0}
 .calGrid button.insideRange{background:#fff3c8;border-radius:5px}
@@ -79,8 +84,12 @@ input:not([type=date]):not([type=month]),textarea,[contenteditable=true]{-webkit
 .rangeSummary button{font-weight:600;padding:6px}
 #expression{direction:ltr;min-width:0}
 .homeTotals{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.homeTotals>div:first-child{grid-column:1/-1;display:flex;align-items:baseline;gap:6px}
-.homeTotals>div:first-child small{margin:0}
+.homeTotals>div:first-child{grid-column:1/-1;display:flex;align-items:center;gap:5px}
+.homeTotals>div:first-child small{margin:0 2px 0 0}
+.periodStep{display:inline-grid;place-items:center;width:27px;height:27px;border-radius:8px;background:#fff3ba;color:#4a3f1a;font-size:18px;line-height:1}
+.desc small{margin-top:2px}
+.ringAction{width:100%;padding:3px 4px;margin:2px -4px;border-radius:6px;text-align:left}
+.ringAction:active{background:#fff6cf}
 #chartScale{grid-template-columns:repeat(4,1fr)}
 #undoBar{position:fixed;bottom:86px;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;display:flex;align-items:center;gap:16px;background:#302e29;color:#fff;border-radius:13px;padding:4px 8px 4px 14px;box-shadow:0 4px 15px #0002;z-index:8;font-size:14px}
 #undoButton{padding:9px;color:#ffdf6c;font-weight:650}
@@ -91,6 +100,8 @@ input:not([type=date]):not([type=month]),textarea,[contenteditable=true]{-webkit
 .exportLocation{display:grid;gap:5px;padding:14px 1px;font-size:14px}
 .exportLocation small,#backupList .fileAction{overflow-wrap:anywhere}
 .exportLocation small{color:#746b55}
+.lastExportRow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.shareInline{flex:none;padding:5px 11px;border-radius:8px;background:#fff1b6;color:#4a3f1a;font-size:12px;font-weight:600}
 .quickLinks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
 .quickLinks button{min-width:0;min-height:44px}
 #count{text-align:right;font-size:12px;color:#777;margin-top:7px}
@@ -151,7 +162,7 @@ input:not([type=date]):not([type=month]),textarea,[contenteditable=true]{-webkit
     body,#subpage,nav,.entryBottom,.subHeader,.receiptActions,#keypad,#keypad button,.keyDate,.reportCard,.rowMenu,.donut>div,.yearSelect{background:#151517;color:var(--ink)}
     #detailsHead,.chartHead,#editor header,.receipt .subHeader,.ranking .subHeader,.fx .subHeader{background:#2c2618;color:#f5efd9}
     .homeTotals small{color:#cbbd8d}
-    .fileLink,#restoreCat{background:#3e351f;color:#f4df8c}
+    .fileLink,#restoreCat,.periodStep,.shareInline{background:#3e351f;color:#f4df8c}
     .budgetBar,.budgetBar.unset{background:#3a311c}
     .budgetHead{color:#d7c998}
     .budgetHead strong{color:#f7e49c}
@@ -188,10 +199,18 @@ input:not([type=date]):not([type=month]),textarea,[contenteditable=true]{-webkit
     #periodStrip .on:after{background:var(--yellow)}
     .metrics,#scopeCaption,.dayHeader,.expandRank,.fact span,.metric small,.reportRow small,.balanceStrip small,.rankHead button,.place,.barColumn span,.barColumn small,#count,.tableHead,.exportLocation small,.fileAction small,.restoreHint{color:#9b9890}
     .linePlot text,#trend text{fill:#9e9b93}
+    .linePlot .gridLine{stroke:#3a393e}
+    .linePlot .meanLine{stroke:#525058}
+    .linePlot .plotDot{fill:#151517;stroke:#bfb9aa}
+    .linePlot .plotDot.hasValue{fill:var(--yellow);stroke:#1f1b10}
+    .linePlot .selectedDot{fill:#fff3c4;stroke:#d8b847}
     #trend svg polyline,.linePlot svg polyline{stroke:#e4dfd1}
     #trend svg polygon,.linePlot svg polygon{fill:#3f361b}
     .positive,.decrease{color:#6cc299}
-    .increase,#remove,#formError,#catError,#budgetError,#backupError,#budgetClear,.restoreHint.warn{color:#f08875}
+    .increase,#remove,#formError,#catError,#budgetError,#backupError,#budgetClear,.restoreHint.warn,.rowMenu button[data-delete],.restoreDel{color:#f08875}
+    .restoreDel{border-left-color:#36353b}
+    .restoreMain small{color:#e5c654}
+    .ringAction:active{background:#2d2a20}
     #keypad{background:#1b1b1e;border-top-color:var(--line)}
     #keypad button:active,.rowMenu button:active{background:#332d1c}
     #keypad #save{background:var(--yellow);color:#1d1910}

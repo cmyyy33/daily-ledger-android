@@ -304,7 +304,9 @@ function save(){
         if(!id)throw Error('保存失败，请检查后重试');
         if(edit&&topPage()?.type==='receipt')Object.assign(topPage().row,entry,{group:kind==='out'&&mealNames.includes(cat)?'餐饮':cat});
         if(!edit&&!selectedRange&&!explicitDateFilter&&!$('search').value)date=day;
+        const isNew=!edit;
         leaveEditor(true);cue('saved');
+        if(isNew&&duplicateNotice(JSON.parse(Ledger.entry(id))[0],warning))return;
         actionNotice(warning||'已保存 '+cat+' ¥'+money(cents),'查看这笔',()=>{
             const row=JSON.parse(Ledger.entry(id))[0];
             if(row&&topPage()?.row?.id!==row.id)openReceipt(row);
@@ -478,6 +480,7 @@ function refreshDay(){
     if(today===lastToday||!$('editor').hidden||document.querySelector('dialog[open]'))return;
     if(!explicitDateFilter&&!selectedRange&&date.slice(0,7)===lastToday.slice(0,7))date=today;
     lastToday=today;
+    Ledger.checkDue();
     if(!topPage())draw();
     else if(['budgets','heat','food','trash'].includes(topPage().type))renderRoute();
 }

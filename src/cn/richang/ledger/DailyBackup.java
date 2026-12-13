@@ -11,6 +11,7 @@ import java.util.*;
 
 /** Called on the serial file worker. Each destination keeps its own list of app-created files. */
 final class DailyBackup {
+    static final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Context context;
     private final SharedPreferences prefs;
     private final LedgerFiles files;

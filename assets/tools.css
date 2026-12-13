@@ -124,3 +124,14 @@ html {
     #detailsHead h1 {font-size:18px}
     .fileLink {padding:7px}
 }
+
+#ruleFields label {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px;font-size:14px}
+#templateForm #ruleFields :is(input,select) {width:56%;margin:0;min-height:42px;padding:8px}
+#ruleFields .toolHint {margin-top:7px}
+.rulePanel {border-top:1px solid var(--line);margin-top:15px}
+.rulePanel .savedRow {padding-bottom:10px}
+.ruleButtons {display:flex;justify-content:flex-end;gap:6px}
+.ruleButtons button {font-size:13px;min-height:36px;padding:6px 11px;border-radius:12px;background:var(--tool-bg)}
+.ruleButtons button:last-child {color:var(--tool-warn)}
+.templates .subHeader .segment button {padding:7px 12px}
+#undoButton {flex-shrink:0}

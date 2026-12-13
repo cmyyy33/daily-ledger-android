@@ -23,11 +23,11 @@
 <dialog class="panelDialog" id="filesPanel"><header class="calTop"><h2>导入导出</h2><button aria-label="关闭" data-close>×</button></header><div class="transferBody">
 <div class="exportLocation"><b>保存位置</b><span>内部存储 / Download / 日常账本</span><div class="lastExportRow" id="lastExportRow" hidden><small id="lastExport"></small><button type="button" id="shareExportBtn" class="shareInline" hidden>分享</button></div></div>
 <section class="autoSettings"><h3>自动备份</h3><small>账目变动后自动保存到此文件夹，保留最近 7 个有备份的日期。</small><p id="backupState"></p><p id="backupCheck" role="status"></p><p id="backupError" role="status"></p><div><button id="enableBackup">开启自动备份</button><button id="retryBackup" hidden>重试</button><button id="stopBackup" hidden>关闭自动备份</button></div></section>
-<button data-file="backup" class="fileAction">备份完整账本<small>包含明细、分类设置、预算、快捷模板和备注推荐。回收站仅在本机保留</small></button>
+<button data-file="backup" class="fileAction">备份完整账本<small>包含明细、分类设置、预算、快捷模板、周期规则和备注推荐。回收站仅在本机保留</small></button>
 <button data-file="restore" class="fileAction">导入账本备份<small>支持合并导入或清空后覆盖恢复</small></button>
 <button data-file="report" class="fileAction">导出当前明细 · CSV<small id="reportScope"></small></button></div></dialog>
 <dialog class="panelDialog" id="backupLibrary"><header class="calTop"><h2>选择备份</h2><button aria-label="关闭" data-close>×</button></header><div class="transferBody"><div class="exportLocation"><b>本机账本备份</b><span>内部存储 / Download / 日常账本</span></div><div class="segment restoreMode" id="restoreMode"><button type="button" data-mode="merge" class="on">合并导入</button><button type="button" data-mode="replace">覆盖恢复</button></div><p class="restoreHint" id="restoreHint">保留本机现有账目，仅补入备份中缺少的记录。</p><div id="backupList"></div><button data-file="other" class="fileAction">从其他位置导入<small>查找换机、重装前或另外保存的 .ledger 文件</small></button></div></dialog>
-<dialog class="panelDialog" id="confirmReplace" aria-labelledby="replaceTitle"><div class="confirmBody"><h2 id="replaceTitle">确认覆盖恢复？</h2><p class="confirmText">将清空本机现有的账目、模板、回收站和分类设置，并完全还原为所选备份文件的内容。若备份损坏会自动回滚，不会丢失原数据。</p><footer><button type="button" id="replaceCancel">取消</button><button type="button" id="replaceConfirm" class="dangerBtn">确认覆盖</button></footer></div></dialog>
+<dialog class="panelDialog" id="confirmReplace" aria-labelledby="replaceTitle"><div class="confirmBody"><h2 id="replaceTitle">确认覆盖恢复？</h2><p class="confirmText">将清空本机现有的账目、模板、周期规则、回收站和分类设置，并完全还原为所选备份文件的内容。若备份损坏会自动回滚，不会丢失原数据。</p><footer><button type="button" id="replaceCancel">取消</button><button type="button" id="replaceConfirm" class="dangerBtn">确认覆盖</button></footer></div></dialog>
 <dialog class="panelDialog" id="templateDialog" aria-labelledby="templateTitle">
 <form id="templateForm">
 <h2 id="templateTitle"></h2>
@@ -36,9 +36,17 @@
 <select id="templateCategory" aria-label="模板分类"></select>
 </div>
 <input id="templateAmount" aria-label="模板金额" inputmode="decimal" placeholder="金额（元）" maxlength="60" required>
+<div id="ruleFields" hidden>
+<label>重复频率<select id="ruleFrequency">
+<option value="day">每天</option><option value="week">每周</option><option value="month">每月</option><option value="year">每年</option>
+</select></label>
+<label>起始日期<input id="ruleStart" type="date" min="1000-01-01" max="9999-12-31"></label>
+<label>结束日期（可选）<input id="ruleEnd" type="date" min="1000-01-01" max="9999-12-31"></label>
+<p class="toolHint" id="ruleHint"></p>
+</div>
 <input id="templateNote" aria-label="模板备注" placeholder="备注（选填）" maxlength="300">
 <div id="templateError" role="alert"></div>
-<footer><button type="button" data-close>取消</button><button class="apply">保存模板</button></footer>
+<footer><button type="button" data-close>取消</button><button class="apply" id="templateSubmit">保存模板</button></footer>
 </form>
 </dialog>
 <dialog class="panelDialog" id="budgetDialog" aria-labelledby="budgetTitle"><form id="budgetForm"><h2 id="budgetTitle">设置月度支出预算</h2><select id="limitName" aria-label="选择支出分类" hidden></select><input id="budgetInput" inputmode="decimal" maxlength="16" placeholder="例如 3000（留空或填 0 关闭）" aria-label="月度预算金额"><div id="budgetError" role="alert"></div><footer><button type="button" id="budgetClear">关闭预算</button><button type="button" id="budgetCancel">取消</button><button class="apply">保存</button></footer></form></dialog>

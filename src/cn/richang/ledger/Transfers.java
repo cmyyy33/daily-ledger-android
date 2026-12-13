@@ -20,7 +20,7 @@ final class Transfers {
     static void backup(SQLiteDatabase db,OutputStream stream) throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         try(BufferedWriter out=new BufferedWriter(new OutputStreamWriter(stream,StandardCharsets.UTF_8))){
-            out.write(new JSONArray().put(FORMAT).put(5).toString());out.write('\n');
+            out.write(new JSONArray().put(FORMAT).put(6).toString());out.write('\n');
             db.beginTransactionNonExclusive();
             try {
                 writeRows(db,out,digest,"entry",EXPENSES);
@@ -29,6 +29,7 @@ final class Transfers {
                 writeRows(db,out,digest,"pin","SELECT kind,name FROM pins ORDER BY rowid");
                 writeRows(db,out,digest,"order","SELECT kind,name FROM category_order ORDER BY position ASC, rowid ASC");
                 writeRows(db,out,digest,"note","SELECT note FROM note_history ORDER BY seq");
+                writeRows(db,out,digest,"recurring",Recurring.SELECT+" ORDER BY rowid");
                 writeRows(db,out,digest,"template","SELECT uid,kind,category,cents,note FROM templates ORDER BY position,rowid");
                 writeRows(db,out,digest,"setting","SELECT key,value FROM settings ORDER BY key");
                 out.write(new JSONArray().put("end").put(hex(digest.digest())).toString());out.write('\n');
@@ -74,11 +75,11 @@ final class Transfers {
             String first=in.readLine();require(first!=null);
             JSONArray header=new JSONArray(first);
             int version=header.getInt(1);
-            require(FORMAT.equals(header.getString(0))&&version>=1&&version<=5);
+            require(FORMAT.equals(header.getString(0))&&version>=1&&version<=6);
             db.beginTransaction();
             try {
                 if(replace){
-                    for(String table:new String[]{"entries","category_list","hidden_categories","pins","category_order","note_history","settings","templates","trash","editor_draft"})
+                    for(String table:new String[]{"entries","category_list","hidden_categories","pins","category_order","note_history","settings","templates","recurring","trash","editor_draft"})
                         db.delete(table,null,null);
                 }
                 while(true){
@@ -118,6 +119,8 @@ final class Transfers {
                     }else if(type.equals("note")){
                         require(row.length()==2);
                         db.execSQL("INSERT OR IGNORE INTO note_history(note) VALUES(?)",new Object[]{field(row,1,300)});
+                    }else if(version>=6&&type.equals("recurring")){
+                        Recurring.restore(db,row);
                     }else if(version>=5&&type.equals("template")){
                         require(row.length()==6);
                         String uid=field(row,1,32);

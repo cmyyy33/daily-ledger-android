@@ -146,7 +146,7 @@ function trashPage(header,body){
     }
 }
 
-function templateDialog(seed={},editing=false){
+function templateDialog(seed={},editing=false,recurring=false){
     const type=$('templateKind'),select=$('templateCategory'),amount=$('templateAmount');
     type.value=seed.kind||'out';
     function fillChoices(){
@@ -158,7 +158,14 @@ function templateDialog(seed={},editing=false){
     }
     fillChoices();
     type.onchange=fillChoices;
-    $('templateTitle').textContent=editing?'修改模板':'新建快捷模板';
+    $('templateTitle').textContent=recurring?(editing?'修改周期记账':'新建周期记账'):(editing?'修改模板':'新建快捷模板');
+    $('templateSubmit').textContent=recurring?'保存规则':'保存模板';
+    show('ruleFields',recurring);
+    $('ruleStart').required=recurring;
+    $('ruleStart').value=recurring?(seed.anchor||localISO()):'';
+    $('ruleEnd').value=seed.until||'';
+    $('ruleFrequency').value=seed.frequency||'month';
+    $('ruleHint').textContent='从今天起按所选日期自动记账。短月按月末记，结束日期当天也计入。';
     amount.value=seed.cents?(seed.cents/100).toFixed(2):'';
     $('templateNote').value=seed.note||'';
     $('templateError').textContent='';
@@ -170,10 +177,20 @@ function templateDialog(seed={},editing=false){
             if(!select.value)throw Error('请先在记账页恢复分类');
             const item={uid:editing?seed.uid:'',kind:type.value,category:select.value,
                 cents,note:$('templateNote').value.trim()};
-            if(!Ledger.saveTemplate(JSON.stringify(item)))throw Error('模板保存失败，请重试');
+            if(recurring){
+                item.frequency=$('ruleFrequency').value;
+                item.anchor=$('ruleStart').value;
+                item.until=$('ruleEnd').value;
+                if(!item.anchor||item.until&&item.until<item.anchor)throw Error('请检查起止日期');
+                if(!editing&&item.until&&item.until<localISO())throw Error('结束日期不能早于今天');
+                if(!Ledger.updateRecurring('save',JSON.stringify(item)))throw Error('规则保存失败，请重试');
+            }else if(!Ledger.saveTemplate(JSON.stringify(item)))throw Error('模板保存失败，请重试');
             $('templateDialog').close();
-            if(topPage()?.type==='templates')renderRoute();
-            notice('模板已保存');
+            if(topPage()?.type==='templates'){
+                if(recurring)topPage().mode='rules';
+                renderRoute();
+            }
+            notice(recurring?'周期规则已保存':'模板已保存');
             cue('saved');
         }catch(err){$('templateError').textContent=err.message}
     };
@@ -191,6 +208,7 @@ function useTemplate(item){
     popPage();
     cue('saved');
     if(!row){notice('已记账');return}
+    if(duplicateNotice(row,warning))return;
     actionNotice(warning||'今天已记 '+item.category+' ¥'+money(item.cents),'撤销',()=>{
         if(!Ledger.remove(row.uid)){notice('撤销失败');return}
         renderRoute();
@@ -199,7 +217,11 @@ function useTemplate(item){
 }
 
 function templatesPage(header,body){
-    header.append(el('h1','','快捷记账'));
+    const page=topPage();
+    header.append(segment([['quick','快捷记账'],['rules','周期记账']],page.mode||'quick',mode=>{
+        page.mode=mode;page.scroll=0;renderRoute();
+    }));
+    if(page.mode==='rules'){recurringPage(body);return}
     const list=JSON.parse(Ledger.savedRows(false)),card=section(body);
     card.append(action('＋ 新建模板',()=>templateDialog(),'toolButton'));
     card.append(el('p','toolHint',list.length?'轻点记入今天，长按修改或删除，按住拖动排序。':'也可以在明细里长按一笔账，选择「存为模板」。'));
@@ -211,6 +233,7 @@ function templatesPage(header,body){
         b.append(iconBadge(item.category),info,el('b','',(item.kind==='out'?'−':'+')+money(item.cents)),el('span','grip','⠿'));
         bindCategory(b,item.uid,()=>useTemplate(item),()=>openActionMenu(b,'快捷模板',[
             ['修改模板',()=>templateDialog(item,true)],
+            ['设为周期记账',()=>templateDialog(item,false,true)],
             ['删除模板',()=>{
                 if(!Ledger.deleteTemplate(item.uid)){notice('删除失败');return}
                 cue('erase');
@@ -221,5 +244,64 @@ function templatesPage(header,body){
             renderRoute();
         });
         host.append(b);
+    }
+}
+
+function openQuickTemplates(){
+    if(!$('editor').hidden){notice('请先完成当前草稿');return}
+    dismissRowMenu();
+    document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
+    if(topPage()?.type==='templates'){
+        topPage().mode='quick';
+        renderRoute();
+    }else pushPage({type:'templates'});
+}
+
+function refreshLedger(added){
+    if(!$('editor').hidden||document.querySelector('dialog[open]')||rowMenu)return;
+    if(!topPage())draw();
+    else if(topPage()?.type==='templates'||added>0)renderRoute();
+    if(added>0)notice('周期记账已入账 '+added+' 笔');
+}
+
+function duplicateNotice(row,warning){
+    if(!row||!Ledger.duplicate(row.id))return false;
+    const text='可能重复 · '+row.category+' ¥'+money(row.cents);
+    actionNotice(warning?text+' · '+warning:text,'撤销本笔',()=>{
+        if(!Ledger.remove(row.uid)){notice('撤销失败');return}
+        if(topPage()?.row?.uid===row.uid)pages.pop();
+        if($('editor').hidden)renderRoute();
+        notice('已撤销本笔');
+    });
+    return true;
+}
+
+function recurringPage(body){
+    const rules=JSON.parse(Ledger.recurring());
+    const card=section(body);
+    card.append(action('＋ 新建周期记账',()=>templateDialog({},false,true),'toolButton'));
+    card.append(el('p','toolHint','到期自动入账，打开账本时补记漏掉的日期。暂停期间跳过，删除规则保留已记账目。'));
+    const labels={day:'每天',week:'每周',month:'每月',year:'每年'};
+    for(const rule of rules){
+        const panel=el('div','rulePanel');
+        const row=action('',()=>templateDialog(rule,true,true),'savedRow');
+        const info=el('div','savedText');
+        const state=rule.paused?'已暂停':rule.next?'下次 '+rule.next:'已结束';
+        info.append(el('strong','',rule.note||rule.category),
+            el('small','',rule.category+' · '+labels[rule.frequency]+' · '+state));
+        row.append(iconBadge(rule.category),info,el('b','',(rule.kind==='in'?'+':'−')+money(rule.cents)));
+        const buttons=el('div','ruleButtons');
+        function change(op){
+            if(!Ledger.updateRecurring(op,JSON.stringify({uid:rule.uid}))){
+                notice('更新规则失败，请重试');return;
+            }
+            renderRoute();
+            if(op==='delete')notice('已删除规则，原有账目已保留');
+        }
+        buttons.append(action('修改',()=>templateDialog(rule,true,true)));
+        if(rule.next)buttons.append(action(rule.paused?'恢复':'暂停',()=>change(rule.paused?'resume':'pause')));
+        buttons.append(action('删除规则',()=>change('delete')));
+        panel.append(row,buttons);
+        card.append(panel);
     }
 }

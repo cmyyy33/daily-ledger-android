@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/quick_item" android:layout_width="0dp" android:layout_weight="1"
+    android:layout_height="match_parent" android:gravity="center" android:orientation="vertical"
+    android:paddingHorizontal="3dp">
+    <ImageView android:id="@+id/quick_icon" android:layout_width="24dp" android:layout_height="24dp"/>
+    <TextView android:id="@+id/quick_name" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center" android:layout_marginTop="3dp"
+        android:textSize="13sp" android:textColor="@color/widget_body_text" android:singleLine="true" android:ellipsize="end"/>
+    <TextView android:id="@+id/quick_amount" android:layout_width="match_parent"
+        android:layout_height="18dp" android:gravity="center" android:singleLine="true"
+        android:textColor="@color/widget_row_text" android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1sp"/>
+</LinearLayout>

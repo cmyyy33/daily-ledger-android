@@ -18,7 +18,6 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.provider.DocumentsContract;
 import java.time.LocalDate;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import android.webkit.*;
 import org.json.*;
@@ -27,9 +26,9 @@ public class LedgerActivity extends Activity {
     static final String ADD="cn.richang.ledger.ADD";
     private WebView screen;
     private UiSounds sounds;
-    private boolean ready, pendingAdd, pendingReplace;
+    private boolean ready, pendingAdd, pendingReplace, pendingTemplates;
     private OnBackInvokedCallback backCallback;
-    private static final ExecutorService fileWorker=Executors.newSingleThreadExecutor();
+    private static final ExecutorService fileWorker=DailyBackup.worker;
     private static final int RESTORE=802, STORAGE_ACCESS=805;
     private DailyBackup daily;
     private LedgerFiles files;
@@ -45,6 +44,7 @@ public class LedgerActivity extends Activity {
             pendingReplace=state.getBoolean("pendingReplace",false);
         }
         pendingAdd=ADD.equals(getIntent().getAction());
+        pendingTemplates=QuickWidget.MANAGE.equals(getIntent().getAction());
         screen=new WebView(this);
         sounds=new UiSounds(this);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -54,7 +54,11 @@ public class LedgerActivity extends Activity {
         screen.getSettings().setBlockNetworkLoads(true);
         screen.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
-            @Override public void onPageFinished(WebView view,String url){ready=true;openPending();}
+            @Override public void onPageFinished(WebView view,String url){
+                ready=true;
+                openPending();
+                checkRecurring();
+            }
         });
         screen.setWebChromeClient(new WebChromeClient());
         screen.addJavascriptInterface(new Bridge(),"Ledger");
@@ -89,6 +93,11 @@ public class LedgerActivity extends Activity {
         applySystemBars(newConfig);
     }
     private void openPending() {
+        if(ready && pendingTemplates && screen!=null){
+            pendingTemplates=false;
+            getIntent().setAction(null);
+            screen.evaluateJavascript("openQuickTemplates()",null);
+        }
         if(ready && pendingAdd && screen!=null) {
             sounds.cue("navigate");
             pendingAdd=false; getIntent().setAction(null);
@@ -97,7 +106,9 @@ public class LedgerActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent);
-        pendingAdd=ADD.equals(intent.getAction()); openPending();
+        pendingAdd=ADD.equals(intent.getAction());
+        pendingTemplates=QuickWidget.MANAGE.equals(intent.getAction());
+        openPending();
     }
     private void handleBackNavigation(){
         sounds.cue("back");
@@ -130,7 +141,19 @@ public class LedgerActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
-        queueBackup();
+        if(ready)checkRecurring();
+    }
+    private void checkRecurring(){
+        fileWorker.execute(()->{
+            try{
+                int added=RecurringJob.process(getApplicationContext());
+                evaluate("refreshLedger("+added+")");
+            }catch(RuntimeException e){
+                android.util.Log.e("Ledger","Could not check recurring entries",e);
+                message("周期记账检查失败，请稍后重试");
+            }
+            daily.run();
+        });
     }
     private void queueBackup(){
         fileWorker.execute(()->{
@@ -172,7 +195,8 @@ public class LedgerActivity extends Activity {
         try(InputStream in=getContentResolver().openInputStream(uri)){
             String status=Transfers.restore(Books.get(this).getWritableDatabase(),in,replace);
             runOnUiThread(()->MonthWidget.refresh(getApplicationContext()));
-            evaluate("renderRoute()");queueBackup();message(status);
+            runOnUiThread(()->QuickWidget.refresh(getApplicationContext()));
+            evaluate("renderRoute()");checkRecurring();message(status);
         }catch(Exception e){message("导入失败，请检查备份文件是否完整或已移动");}
     }
     private void export(String type,String start,String end,String search){
@@ -338,7 +362,10 @@ public class LedgerActivity extends Activity {
         @JavascriptInterface public boolean changeCategory(String kind,String from,String to){
             boolean changed=Books.get(LedgerActivity.this).changeCategory(kind,from,to);
             if(changed)queueBackup();
-            if(changed && !from.isEmpty() && !to.isEmpty())runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));
+            if(changed && !from.isEmpty() && !to.isEmpty())runOnUiThread(()->{
+                MonthWidget.refresh(LedgerActivity.this);
+                QuickWidget.refresh(getApplicationContext());
+            });
             return changed;
         }
         @JavascriptInterface public String recentNotes(String query,int limit){
@@ -348,6 +375,26 @@ public class LedgerActivity extends Activity {
             boolean removed=Books.get(LedgerActivity.this).removeNote(note);
             if(removed)queueBackup();
             return removed;
+        }
+        @JavascriptInterface public boolean duplicate(long id){
+            try{return Books.get(LedgerActivity.this).duplicate(id);}
+            catch(RuntimeException e){return false;}
+        }
+        @JavascriptInterface public String recurring(){
+            try{return Recurring.list(Books.get(LedgerActivity.this).getReadableDatabase()).toString();}
+            catch(Exception e){return "null";}
+        }
+        @JavascriptInterface public void checkDue(){checkRecurring();}
+        @JavascriptInterface public boolean updateRecurring(String action,String json){
+            try{
+                org.json.JSONObject request=new JSONObject(json);
+                android.database.sqlite.SQLiteDatabase db=Books.get(LedgerActivity.this).getWritableDatabase();
+                LocalDate today=LocalDate.now();
+                boolean ok="save".equals(action)?Recurring.save(db,request,today):
+                        Recurring.change(db,request.getString("uid"),action,today);
+                if(ok)checkRecurring();
+                return ok;
+            }catch(Exception e){return false;}
         }
         @JavascriptInterface public long save(String json){
             long id;
@@ -374,24 +421,28 @@ public class LedgerActivity extends Activity {
             try{return Books.get(LedgerActivity.this).savedRows(bin).toString();}
             catch(Exception e){return "null";}
         }
+        private void templatesChanged(){
+            queueBackup();
+            runOnUiThread(()->QuickWidget.refresh(getApplicationContext()));
+        }
         @JavascriptInterface public boolean saveTemplate(String json){
             try{
                 boolean saved=Books.get(LedgerActivity.this).storeTemplate(new JSONObject(json));
-                if(saved)queueBackup();
+                if(saved)templatesChanged();
                 return saved;
             }catch(Exception e){return false;}
         }
         @JavascriptInterface public boolean deleteTemplate(String uid){
             try{
                 int count=Books.get(LedgerActivity.this).getWritableDatabase().delete("templates","uid=?",new String[]{uid});
-                if(count>0)queueBackup();
+                if(count>0)templatesChanged();
                 return count>0;
             }catch(RuntimeException e){return false;}
         }
         @JavascriptInterface public boolean sortTemplates(String json){
             try{
                 boolean saved=Books.get(LedgerActivity.this).sortTemplates(new JSONArray(json));
-                if(saved)queueBackup();
+                if(saved)templatesChanged();
                 return saved;
             }catch(Exception e){return false;}
         }

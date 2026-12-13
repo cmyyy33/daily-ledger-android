@@ -153,3 +153,26 @@ test('meal analysis separates income and snacks and averages multiple meals per 
     assert.deepEqual({...weekends},{days:1,spent:415});
     assert.deepEqual([...ctx.mealTrend(days,meals)],[300,208,0]);
 });
+
+test('duplicate warning undoes only the newly saved uid and leaves older entries alone', () => {
+    const ui=loadScripts(['assets/tools.js']);
+    const removed=[];
+    let undo;
+    ui.Ledger={duplicate:id=>id===9,remove:uid=>{removed.push(uid);return true}};
+    ui.actionNotice=(message,label,callback)=>{
+        assert.match(message,/可能重复/);
+        assert.equal(label,'撤销本笔');
+        undo=callback;
+    };
+    ui.money=cents=>(cents/100).toFixed(2);
+    ui.topPage=()=>null;
+    ui.$=()=>({hidden:true});
+    ui.renderRoute=()=>{};
+    ui.notice=()=>{};
+    const item={category:'早餐',cents:700};
+    assert.equal(ui.duplicateNotice({...item,id:8,uid:'earlier'},''),false);
+    assert.equal(ui.duplicateNotice({...item,id:9,uid:'latest'},''),true);
+    assert.deepEqual(removed,[]);
+    undo();
+    assert.deepEqual(removed,['latest']);
+});

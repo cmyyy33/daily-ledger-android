@@ -14,7 +14,7 @@ final class Books extends SQLiteOpenHelper {
         if (shared == null) shared = new Books(context.getApplicationContext());
         return shared;
     }
-    private Books(Context context) { super(context, "daily.db", null, 10); }
+    private Books(Context context) { super(context, "daily.db", null, 11); }
     @Override public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
         db.enableWriteAheadLogging();
@@ -86,6 +86,7 @@ final class Books extends SQLiteOpenHelper {
         createSortTable(db);
         createSettingsTable(db);
         createTools(db);
+        Recurring.create(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN tag TEXT NOT NULL DEFAULT ''");
@@ -106,6 +107,7 @@ final class Books extends SQLiteOpenHelper {
             createSettingsTable(db);
         }
         if(oldVersion<10 && newVersion>=10)createTools(db);
+        if(oldVersion<11 && newVersion>=11)Recurring.create(db);
     }
     static String group(String category) {
         switch(category) {
@@ -127,7 +129,10 @@ final class Books extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            if (id == 0) id=db.insertOrThrow("entries", null, values);
+            if (id == 0) {
+                values.put("created_ms",System.currentTimeMillis());
+                id=db.insertOrThrow("entries", null, values);
+            }
             else if (db.update("entries", values, "id=?",new String[]{Long.toString(id)})!=1) throw new IllegalArgumentException();
             if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
             db.execSQL("DELETE FROM editor_draft");
@@ -137,6 +142,45 @@ final class Books extends SQLiteOpenHelper {
         }
         return id;
     }
+    boolean duplicate(long id){
+        String sql="SELECT 1 FROM entries current JOIN entries prior ON prior.day=current.day "+
+                "AND prior.kind=current.kind AND prior.category=current.category AND prior.cents=current.cents "+
+                "WHERE current.id=? AND prior.id<current.id AND current.created_ms>0 AND prior.created_ms>0 "+
+                "AND current.created_ms-prior.created_ms BETWEEN 0 AND 120000 LIMIT 1";
+        try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{Long.toString(id)})){
+            return c.moveToFirst();
+        }
+    }
+
+    JSONObject quickSave(String uid,String snapshot) throws JSONException {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            JSONObject template=null;
+            JSONArray all=savedRows(false);
+            for(int i=0;i<all.length();i++){
+                JSONObject item=all.getJSONObject(i);
+                if(uid.equals(item.getString("uid"))){template=item;break;}
+            }
+            if(template==null||!template.toString().equals(snapshot))return null;
+            String note=template.getString("note");
+            ContentValues entry=new ContentValues();
+            entry.put("kind",template.getString("kind"));
+            entry.put("category",template.getString("category"));
+            entry.put("day",LocalDate.now().toString());
+            entry.put("cents",template.getLong("cents"));
+            entry.put("note",note);
+            entry.put("created_ms",System.currentTimeMillis());
+            String key=java.util.UUID.randomUUID().toString().replace("-","");
+            entry.put("uid",key);
+            long id=db.insertOrThrow("entries",null,entry);
+            if(!note.isEmpty())db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
+            template.put("entryUid",key).put("duplicate",duplicate(id));
+            db.setTransactionSuccessful();
+            return template;
+        }finally{db.endTransaction();}
+    }
+
     void draft(String data){
         if(data.isEmpty())getWritableDatabase().execSQL("DELETE FROM editor_draft");
         else getWritableDatabase().execSQL("INSERT OR REPLACE INTO editor_draft(id,data) VALUES(1,?)",new Object[]{data});
@@ -394,6 +438,7 @@ final class Books extends SQLiteOpenHelper {
                     values.put("category",to);
                     db.update("entries",values,"kind=? AND category=?",key);
                     db.update("templates",values,"kind=? AND category=?",key);
+                    db.update("recurring",values,"kind=? AND category=?",key);
                     db.update("trash",values,"kind=? AND category=?",key);
                     if("out".equals(kind))db.execSQL("UPDATE OR REPLACE settings SET key=? WHERE key=?",
                             new Object[]{"limit:"+to,"limit:"+from});

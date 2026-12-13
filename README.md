@@ -1,16 +1,16 @@
 # 日常账本
 
-一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.14，支持 Android 8.0 及以上，安装包轻量小巧。
+一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.15，支持 Android 8.0 及以上，安装包轻量小巧。
 
 ## 下载与安装
 
-[下载 v1.14 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.14/daily-ledger-v1.14.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.14/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
+[下载 v1.15 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.15/daily-ledger-v1.15.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.15/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
 
 在安卓手机上打开 APK 即可安装。已安装原签名版本的用户可直接覆盖更新。
 
-## v1.14 更新
+## v1.15 更新
 
-本版支持自定义分类彻底删除、长按删除历史备注、按时段自动预选三餐与计算器运算符自动纠错；明细页新增快速翻月、分类副标题及按「餐饮」或金额搜索，导出后可一键分享；同时补齐桌面小部件与趋势图节点的深色模式适配，升级自适应桌面图标，并保持趋势图查看详情返回后的选中日期节点。下载 daily-ledger-v1.14.apk 即可安装，支持 Android 8.0 及以上，可覆盖升级原签名旧版并保留账本。SHA256SUMS.txt 用于核对安装包。
+新增月度与年度消费热力日历、餐饮专项分析、分类预算和每日可用额，桌面小部件同步显示每日额度。长按明细可存为快捷模板，点模板直接记入今天，5 秒内可撤销。误删账目可在本机回收站恢复，保留 30 天。完整备份包含分类预算和模板，支持导入旧版备份。请直接覆盖安装。
 
 ## 功能
 

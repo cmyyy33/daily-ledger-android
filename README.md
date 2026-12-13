@@ -1,16 +1,16 @@
 # 日常账本
 
-一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.15，支持 Android 8.0 及以上，安装包轻量小巧。
+一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.16，支持 Android 8.0 及以上，安装包轻量小巧。
 
 ## 下载与安装
 
-[下载 v1.15 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.15/daily-ledger-v1.15.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.15/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
+[下载 v1.16 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.16/daily-ledger-v1.16.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.16/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
 
 在安卓手机上打开 APK 即可安装。已安装原签名版本的用户可直接覆盖更新。
 
-## v1.15 更新
+## v1.16 更新
 
-新增月度与年度消费热力日历、餐饮专项分析、分类预算和每日可用额，桌面小部件同步显示每日额度。长按明细可存为快捷模板，点模板直接记入今天，5 秒内可撤销。误删账目可在本机回收站恢复，保留 30 天。完整备份包含分类预算和模板，支持导入旧版备份。请直接覆盖安装。
+新增周期记账，可按日、周、月、年自动记录收支，支持暂停、恢复和结束日期。系统延迟时，打开账本会补记到期项目。新增「快捷记账」桌面小部件，点前四个模板可直接记入今天，5 秒内可撤销。新增两分钟重复记账提醒，支持撤销本笔。完整备份包含周期规则与执行进度，支持导入旧版备份。可直接覆盖安装。
 
 ## 功能
 

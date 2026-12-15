@@ -135,3 +135,42 @@ html {
 .ruleButtons button:last-child {color:var(--tool-warn)}
 .templates .subHeader .segment button {padding:7px 12px}
 #undoButton {flex-shrink:0}
+.annual .subBody {background:var(--tool-bg);padding:1px 11px 20px;min-height:calc(100vh - 51px)}
+.annual .reportCard {border-radius:16px;padding:16px 14px;background:var(--tool-card)}
+.annual .reportCard h2 {margin:0;font-size:16px}
+.annual .yearHero {margin:12px 0 10px;border-radius:16px}
+.billCard {overflow-wrap:anywhere}
+.billCard .yearLink {float:right;margin-top:-7px;font-weight:500;font-size:13px;padding:8px 12px;border-radius:20px;background:#ffffff59}
+.yearHero .cardFoot {flex-wrap:wrap}
+.yearCompare {display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));align-items:center;gap:13px 6px;font-size:clamp(12px,3.5vw,15px);text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.yearCompare b,.yearRank b,.yearRank strong {font-weight:550}
+.yearHint,.yearKey,.yearCompare small,.yearReadout small,.yearRank small,.yearRank>span {font-size:12px;color:#736f65}
+.yearHint {margin:6px 0 16px}
+.yearHead,.yearReadout {display:flex;align-items:center;justify-content:space-between}
+.yearHead .segment {border:0;border-radius:16px;background:var(--tool-bg)}
+.yearHead .segment button {padding:8px 14px;border-radius:16px}
+.yearHead .segment .on {background:var(--yellow);color:#282113}
+.yearKey {display:flex;gap:18px;margin:12px 0}
+.yearKey span:before {content:'';display:inline-block;height:9px;width:9px;margin-right:5px;border-radius:3px}
+.yearPlot {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:1px}
+.yearPlot button {padding:7px 0 5px;border-radius:7px}
+.yearPlot button[aria-pressed=true] {background:var(--tool-accent);color:var(--tool-label)}
+.yearPlot button:disabled {opacity:.35}
+.yearPlot small {font-size:11px}
+.yearPair {display:flex;align-items:flex-end;justify-content:center;height:100px;gap:2px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.yearPair i {width:29%;max-width:11px;border-radius:4px 4px 0 0}
+.yearPair i:first-child,.yearKey span:first-child:before,.yearTrack i {background:#edb82b}
+.yearPair i:last-child,.yearKey span:last-child:before {background:#9199bd}
+.yearReadout {margin-top:12px;background:var(--tool-bg);border-radius:12px;padding:10px 12px;font-size:14px;overflow-wrap:anywhere}
+.yearReadout small,.yearRank b {display:block;margin-top:3px}
+.yearReadout button {flex-shrink:0;padding:10px 0 10px 10px;color:var(--tool-label);font-size:13px}
+.yearRank {width:100%;display:grid;grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr) auto;gap:8px;align-items:center;text-align:left;padding:12px 0;font-size:14px;overflow-wrap:anywhere}
+.yearRank+.yearRank {border-top:1px solid var(--line)}
+.yearRank div:nth-last-child(2) {text-align:right}
+.yearRank strong {margin-right:6px}
+.yearTrack {height:5px;overflow:hidden;background:var(--tool-bg);margin-top:6px;border-radius:5px}
+.yearTrack i {display:block;height:100%;border-radius:5px}
+@media(prefers-color-scheme:dark){
+    .billCard .yearLink {background:#ffffff18}
+    .yearHint,.yearKey,.yearCompare small,.yearReadout small,.yearRank small,.yearRank>span {color:#bab6ab}
+}

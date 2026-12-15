@@ -176,3 +176,43 @@ test('duplicate warning undoes only the newly saved uid and leaves older entries
     undo();
     assert.deepEqual(removed,['latest']);
 });
+
+const annual = loadScripts(['assets/model.js','assets/annual.js']);
+
+test('年度报告按同一日期截止，闰日取去年二月末，往年按全年', () => {
+    const leap=annual.annualBounds('2024','2024-02-29');
+    assert.deepEqual([...leap.current],['2024-01-01','2024-02-29']);
+    assert.deepEqual([...leap.prior],['2023-01-01','2023-02-28']);
+    assert.equal(annual.annualBounds('2025','2025-02-28').prior[1],'2024-02-28');
+    assert.equal(annual.annualBounds('2026','2026-01-01').prior[1],'2025-01-01');
+    assert.equal(annual.annualBounds('2025','2026-07-11').current[1],'2025-12-31');
+});
+
+test('同日多笔只算一天，收支分开，餐饮按组汇总', () => {
+    const report=annual.annualSummary([
+        {day:'2025-01-01',kind:'out',category:'早餐',group:'餐饮',cents:105},
+        {day:'2025-01-01',kind:'in',group:'工资',cents:1000},
+        {day:'2025-12-31',kind:'out',category:'晚餐',group:'餐饮',cents:295}
+    ]);
+    assert.equal(report.days,2);
+    assert.equal(report.count,3);
+    assert.equal(report.balance,600);
+    assert.equal(report.rate,'60.0%');
+    assert.equal(report.months[11].expense,295);
+    assert.equal(report.months[0].income,1000);
+    assert.equal(report.months[5].expense,0);
+    assert.equal(report.groups.out.get('餐饮'),400);
+});
+
+test('分类对比保留今年新增和去年独有的分类，收支同名不串账', () => {
+    const row=(group,cents,kind='out')=>({day:'2025-05-07',kind,group,cents});
+    const a=annual.annualSummary([row('礼金',150),row('礼金',80,'in'),row('日用',90)]);
+    const b=annual.annualSummary([row('礼金',200),row('交通',50)]);
+    const list=annual.annualCategories(a,b,'out');
+    assert.deepEqual(Array.from(list,r=>[r.name,r.delta]),[['礼金',-50],['日用',90],['交通',-50]]);
+    assert.equal(annual.annualCategories(a,b,'in')[0].value,80);
+    assert.equal(a.rate,'-200.0%');
+    assert.equal(b.rate,'—');
+    assert.equal(annual.annualSummary([]).rate,'—');
+    assert.equal(annual.annualDelta(0),'持平');
+});

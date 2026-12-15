@@ -31,6 +31,7 @@ function renderRoute(){
         if(page.type==='food')foodPage(page,header,body);
         if(page.type==='fx')exchangePage(page,header,body);
         if(page.type==='receipt')receiptPage(page.row,header,body);
+        if(page.type==='annual')annualPage(page,header,body);
         if(page.type==='bills')billIndex(page,header,body);
         if(page.type==='month')monthReport(page.month,header,body);
         if(page.type==='ranking')fullRanking(page.month,header,body);
@@ -72,7 +73,10 @@ function billIndex(page,header,body){
     }
     const selected=[...map.values()].filter(m=>!monthly||m.month.startsWith(page.year));
     const sum=sumMonths(selected),scope=monthly?'年':'总';
-    const card=el('div','billCard');card.append(el('small','',scope+'结余'),el('strong','',money(sum.balance)));
+    const card=el('div','billCard');
+    const reportYear=monthly?page.year:localISO().slice(0,4);
+    card.append(action('年度报告 ›',()=>pushPage({type:'annual',year:reportYear,years}),'yearLink'));
+    card.append(el('small','',scope+'结余'),el('strong','',money(sum.balance)));
     const foot=el('div','cardFoot');foot.append(el('span','',scope+'收入 '+money(sum.income)),el('span','',scope+'支出 '+money(sum.expense)));card.append(foot);body.append(card);
     const grid=el('div','billTable');
     const line=(label,sums,go)=>{
@@ -122,7 +126,21 @@ function periodBreakdown(page,header,body){
     donut(grouped(list,r=>page.group===null?r.group:r.category),list.reduce((sum,r)=>sum+r.cents,0),'总'+type,ring);
     card.append(ring);
     const detail=section(body,'收支明细');
-    for(const row of list)detail.append(reportRow(row));
+    const more=action('',()=>{
+        page.limit=(page.limit||50)+50;
+        appendRows();
+    },'expandRank');
+    let offset=0;
+    function appendRows(){
+        more.remove();
+        const end=Math.min(list.length,page.limit||50);
+        while(offset<end)detail.append(reportRow(list[offset++]));
+        if(offset<list.length){
+            more.textContent='继续查看 · 剩余 '+(list.length-offset)+' 笔';
+            detail.append(more);
+        }
+    }
+    appendRows();
 }
 function bars(host,map,month,field){
     const months=Array.from({length:6},(_,i)=>monthKey(month,i-5));

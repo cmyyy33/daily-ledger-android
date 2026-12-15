@@ -174,3 +174,18 @@ html {
     .billCard .yearLink {background:#ffffff18}
     .yearHint,.yearKey,.yearCompare small,.yearReadout small,.yearRank small,.yearRank>span {color:#bab6ab}
 }
+#privacyLink {color:var(--tool-label);font-size:12px;padding:6px 12px;border-radius:20px;background:var(--tool-accent)}
+.privacyOptions,#adjustForm {padding:18px}
+.privacyOptions button,#adjustForm label,#adjustForm footer {display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px;padding:10px 0;font-size:15px}
+.privacyOptions p {font-size:13px;line-height:1.6;color:var(--muted);margin:0 0 14px}
+.privacyOptions i {border-radius:18px;background:#aaa;width:46px;padding:3px}
+.privacyOptions i:after {content:'';display:block;border-radius:50%;width:22px;height:22px;background:white}
+.privacyOptions [aria-checked=true] i {background:#e9b525}
+.privacyOptions [aria-checked=true] i:after {margin-left:auto}
+#adjustForm input {background:var(--tool-bg);padding:12px;border:0;border-radius:10px;width:60%;text-align:right;color:inherit}
+#netValue {display:block;background:var(--tool-accent);color:var(--tool-label);padding:14px;border-radius:10px;font-weight:500}
+#adjustForm footer button {padding:10px 24px;border-radius:22px}
+#adjustForm .apply {background:var(--yellow);color:#261e08}
+.receiptActions button {padding:16px 4px;font-size:14px}
+.masked :is(#expression,#templateAmount,#budgetInput,.fx input) {-webkit-text-security:disc}
+.masked #fxResult {visibility:hidden}

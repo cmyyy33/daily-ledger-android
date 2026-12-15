@@ -85,7 +85,7 @@ function heatPage(page,header,body){
             if(day>today&&!value)cell.classList.add('future');
             if(!page.annual){
                 cell.append(el('span','',Number(day.slice(-2))));
-                if(value)cell.append(el('small','',value>=1000000?numberText(Math.round(value/10000))+'万':numberText(value)));
+                if(value)cell.append(el('small','',!amountsHidden&&value>=1000000?numberText(Math.round(value/10000))+'万':numberText(value)));
             }
             dates.append(cell);
         }

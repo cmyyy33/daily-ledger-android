@@ -25,8 +25,9 @@ import org.json.*;
 public class LedgerActivity extends Activity {
     static final String ADD="cn.richang.ledger.ADD";
     private WebView screen;
+    private Privacy privacy;
     private UiSounds sounds;
-    private boolean ready, pendingAdd, pendingReplace, pendingTemplates;
+    private boolean pendingRules,ready, pendingAdd, pendingReplace, pendingTemplates;
     private OnBackInvokedCallback backCallback;
     private static final ExecutorService fileWorker=DailyBackup.worker;
     private static final int RESTORE=802, STORAGE_ACCESS=805;
@@ -45,6 +46,7 @@ public class LedgerActivity extends Activity {
         }
         pendingAdd=ADD.equals(getIntent().getAction());
         pendingTemplates=QuickWidget.MANAGE.equals(getIntent().getAction());
+        pendingRules="cn.richang.ledger.RULES".equals(getIntent().getAction());
         screen=new WebView(this);
         sounds=new UiSounds(this);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -62,7 +64,7 @@ public class LedgerActivity extends Activity {
         });
         screen.setWebChromeClient(new WebChromeClient());
         screen.addJavascriptInterface(new Bridge(),"Ledger");
-        setContentView(screen);
+        privacy=new Privacy(this,screen);
         applySystemBars(getResources().getConfiguration());
         screen.loadUrl("file:///android_asset/index.html");
         if(Build.VERSION.SDK_INT>=33){
@@ -93,6 +95,11 @@ public class LedgerActivity extends Activity {
         applySystemBars(newConfig);
     }
     private void openPending() {
+        if(ready && pendingRules && screen!=null){
+            pendingRules=false;
+            getIntent().setAction(null);
+            screen.evaluateJavascript("openQuickTemplates();if(topPage()?.type==='templates'){topPage().mode='rules';renderRoute()}",null);
+        }
         if(ready && pendingTemplates && screen!=null){
             pendingTemplates=false;
             getIntent().setAction(null);
@@ -108,11 +115,12 @@ public class LedgerActivity extends Activity {
         super.onNewIntent(intent); setIntent(intent);
         pendingAdd=ADD.equals(intent.getAction());
         pendingTemplates=QuickWidget.MANAGE.equals(intent.getAction());
+        pendingRules="cn.richang.ledger.RULES".equals(intent.getAction());
         openPending();
     }
     private void handleBackNavigation(){
         sounds.cue("back");
-        if(screen==null){finish();return;}
+        if(privacy.closed()||screen==null){finish();return;}
         screen.evaluateJavascript("window.handleBack ? handleBack() : false",result->{
             if(!"true".equals(result)){
                 if(Build.VERSION.SDK_INT>=33)finish();
@@ -129,6 +137,7 @@ public class LedgerActivity extends Activity {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
             backCallback=null;
         }
+        privacy.cancel();
         sounds.release();
         if(screen!=null){
             if(screen.getParent() instanceof ViewGroup)((ViewGroup)screen.getParent()).removeView(screen);
@@ -141,8 +150,11 @@ public class LedgerActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        privacy.resume();
         if(ready)checkRecurring();
     }
+    @Override protected void onPause(){privacy.pause();super.onPause();}
+    @Override protected void onStop(){privacy.stop();super.onStop();}
     private void checkRecurring(){
         fileWorker.execute(()->{
             try{
@@ -182,6 +194,7 @@ public class LedgerActivity extends Activity {
     }
     @Override protected void onActivityResult(int task,int result,Intent data){
         super.onActivityResult(task,result,data);
+        if(task==Privacy.CREDENTIAL){privacy.result(result);return;}
         if(task==RESTORE){
             boolean replace=pendingReplace;
             pendingReplace=false;
@@ -236,6 +249,11 @@ public class LedgerActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==842){
+            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)checkRecurring();
+            else {message("未获通知权限，周期记账仍正常执行");checkRecurring();}
+            return;
+        }
         if(code!=STORAGE_ACCESS)return;
         Bundle request=pendingStorage;pendingStorage=null;
         if(request!=null && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)dispatchStorage(request);
@@ -260,6 +278,14 @@ public class LedgerActivity extends Activity {
     }
     private void sendBackupCheck(){evaluate("setBackupCheck("+JSONObject.quote(daily.check())+")");}
     private final class Bridge {
+        @JavascriptInterface public boolean masked(){return Privacy.masked(LedgerActivity.this);}
+        @JavascriptInterface public boolean protectedBook(){return Privacy.locked(LedgerActivity.this);}
+        @JavascriptInterface public void mask(boolean value){runOnUiThread(()->privacy.mask(value));}
+        @JavascriptInterface public void toggleLock(){runOnUiThread(()->privacy.authenticate(true));}
+        @JavascriptInterface public boolean adjust(String uid,long refund,long paid){
+            try{return dataChanged(Books.get(LedgerActivity.this).adjust(uid,refund,paid));}
+            catch(RuntimeException e){return false;}
+        }
         @JavascriptInterface public String cachedRates(){return new ExchangeRates(LedgerActivity.this).cached();}
         @JavascriptInterface public void updateRates(){
             ExchangeRates.worker.execute(()->{
@@ -384,6 +410,17 @@ public class LedgerActivity extends Activity {
             try{return Recurring.list(Books.get(LedgerActivity.this).getReadableDatabase()).toString();}
             catch(Exception e){return "null";}
         }
+        @JavascriptInterface public boolean remindersEnabled(){
+            return RecurringJob.notificationsEnabled(LedgerActivity.this);
+        }
+        @JavascriptInterface public void notificationSettings(){
+            runOnUiThread(()->{
+                try{
+                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+                }catch(android.content.ActivityNotFoundException e){message("请在系统设置中开启账本通知");}
+            });
+        }
         @JavascriptInterface public void checkDue(){checkRecurring();}
         @JavascriptInterface public boolean updateRecurring(String action,String json){
             try{
@@ -392,7 +429,13 @@ public class LedgerActivity extends Activity {
                 LocalDate today=LocalDate.now();
                 boolean ok="save".equals(action)?Recurring.save(db,request,today):
                         Recurring.change(db,request.getString("uid"),action,today);
-                if(ok)checkRecurring();
+                if(ok){
+                    if("save".equals(action)&&request.optInt("lead")>0&&Build.VERSION.SDK_INT>=33&&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+                        runOnUiThread(()->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},842));
+                    }
+                    checkRecurring();
+                }
                 return ok;
             }catch(Exception e){return false;}
         }

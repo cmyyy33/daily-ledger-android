@@ -129,7 +129,8 @@ function annualRanks(host,current,prior,kind,bounds){
     heading.append(el('span','','分类及占比'),el('span','','金额 / 较去年同期'));
     card.append(heading);
     for(const g of groups){
-        const range=g.value?bounds.current:bounds.prior;
+        const present=current.groups[kind].has(g.name);
+        const range=present?bounds.current:bounds.prior;
         const row=action('',()=>pushPage({type:'breakdown',period:range[0].slice(0,4),kind,
             bounds:range,search:'',group:g.name}),'yearRank');
         const label=el('div',''),track=el('div','yearTrack'),bar=el('i','');
@@ -137,8 +138,8 @@ function annualRanks(host,current,prior,kind,bounds){
         bar.style.width=share+'%';track.append(bar);
         label.append(el('strong','',g.name),el('small','',share.toFixed(1)+'%'),track);
         const amount=el('div','');
-        amount.append(el('b','',numberText(g.value)),el('small','',!g.value?'查看去年 '+numberText(g.previous):
-            !prior.count?'—':!g.previous?'本年新增':annualDelta(g.delta)));
+        amount.append(el('b','',numberText(g.value)),el('small','',!present?'查看去年 '+numberText(g.previous):
+            !prior.count?'—':!prior.groups[kind].has(g.name)?'本年新增':annualDelta(g.delta)));
         row.append(iconBadge(g.name),label,amount,el('span','','›'));card.append(row);
     }
 }

@@ -15,12 +15,12 @@ import java.util.Map;
 /** Versioned UTF-8 backup. Each line is a JSON array. A final digest detects incomplete files. */
 final class Transfers {
     private static final String FORMAT="cn.richang.ledger.backup";
-    private static final String EXPENSES="SELECT uid,day,kind,category,cents,note,tag FROM entries ORDER BY id";
+    private static final String EXPENSES="SELECT uid,day,kind,category,cents,note,tag,refund,reimbursement FROM entries ORDER BY id";
 
     static void backup(SQLiteDatabase db,OutputStream stream) throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         try(BufferedWriter out=new BufferedWriter(new OutputStreamWriter(stream,StandardCharsets.UTF_8))){
-            out.write(new JSONArray().put(FORMAT).put(6).toString());out.write('\n');
+            out.write(new JSONArray().put(FORMAT).put(7).toString());out.write('\n');
             db.beginTransactionNonExclusive();
             try {
                 writeRows(db,out,digest,"entry",EXPENSES);
@@ -75,7 +75,7 @@ final class Transfers {
             String first=in.readLine();require(first!=null);
             JSONArray header=new JSONArray(first);
             int version=header.getInt(1);
-            require(FORMAT.equals(header.getString(0))&&version>=1&&version<=6);
+            require(FORMAT.equals(header.getString(0))&&version>=1&&version<=7);
             db.beginTransaction();
             try {
                 if(replace){
@@ -92,7 +92,7 @@ final class Transfers {
                     }
                     digest.update((line+"\n").getBytes(StandardCharsets.UTF_8));
                     if(type.equals("entry")){
-                        require(row.length()==8);
+                        require(row.length()==(version>=7?10:8));
                         String uid=field(row,1,32),day=field(row,2,10);
                         require(uid.matches("[0-9a-f]{32}") && day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") && day.equals(LocalDate.parse(day).toString()));
                         long cents=Long.parseLong(field(row,5,11));require(cents>0&&cents<=99999999999L);
@@ -100,6 +100,11 @@ final class Transfers {
                         values.put("uid",uid);values.put("day",day);values.put("kind",kind(row,3));
                         values.put("category",category(row,4));values.put("cents",cents);
                         values.put("note",field(row,6,300));values.put("tag",row.getString(7));
+                        if(version>=7){
+                            long refund=Long.parseLong(field(row,8,11)),paid=Long.parseLong(field(row,9,11));
+                            require(refund>=0&&paid>=0&&refund+paid<=cents&&(refund+paid==0||"out".equals(row.getString(3))));
+                            values.put("refund",refund);values.put("reimbursement",paid);
+                        }
                         if(!replace){
                             try(Cursor c=db.rawQuery("SELECT 1 FROM entries WHERE uid=?",new String[]{uid})){
                                 if(c.moveToFirst()){existing++;continue;}
@@ -120,7 +125,7 @@ final class Transfers {
                         require(row.length()==2);
                         db.execSQL("INSERT OR IGNORE INTO note_history(note) VALUES(?)",new Object[]{field(row,1,300)});
                     }else if(version>=6&&type.equals("recurring")){
-                        Recurring.restore(db,row);
+                        require(row.length()==(version>=7?12:11));Recurring.restore(db,row);
                     }else if(version>=5&&type.equals("template")){
                         require(row.length()==6);
                         String uid=field(row,1,32);
@@ -148,7 +153,7 @@ final class Transfers {
     }
     static void report(SQLiteDatabase db,OutputStream stream,String start,String end,String search) throws Exception {
         boolean all=start==null||start.isEmpty()||end==null||end.isEmpty();
-        StringBuilder sql=new StringBuilder("SELECT day,kind,category,cents,note FROM entries WHERE ");
+        StringBuilder sql=new StringBuilder("SELECT day,kind,category,cents-refund-reimbursement,note,cents,refund,reimbursement FROM entries WHERE ");
         sql.append(all?"1=1":"day BETWEEN ? AND ?");
         java.util.ArrayList<String> args=new java.util.ArrayList<>();
         if(!all){args.add(start);args.add(end);}
@@ -156,10 +161,12 @@ final class Transfers {
         sql.append(" ORDER BY day DESC,id DESC");
         try(BufferedWriter out=new BufferedWriter(new OutputStreamWriter(stream,StandardCharsets.UTF_8));
             Cursor c=db.rawQuery(sql.toString(),args.toArray(new String[0]))){
-            out.write("\ufeff日期,类型,类别,金额（元）,备注\r\n");
+            out.write("\ufeff日期,类型,类别,净额（元）,备注,原金额（元）,退款（元）,报销（元）\r\n");
             while(c.moveToNext()){
                 out.write(c.getString(0)+","+("in".equals(c.getString(1))?"收入":"支出")+","+csvCell(c.getString(2))+","+
-                    BigDecimal.valueOf(c.getLong(3),2).toPlainString()+","+csvCell(c.getString(4))+"\r\n");
+                    BigDecimal.valueOf(c.getLong(3),2).toPlainString()+","+csvCell(c.getString(4))+","+
+                    BigDecimal.valueOf(c.getLong(5),2).toPlainString()+","+BigDecimal.valueOf(c.getLong(6),2).toPlainString()+","+
+                    BigDecimal.valueOf(c.getLong(7),2).toPlainString()+"\r\n");
             }
         }
     }

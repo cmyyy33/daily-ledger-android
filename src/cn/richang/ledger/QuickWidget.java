@@ -40,14 +40,16 @@ public final class QuickWidget extends AppWidgetProvider {
         RemoteViews root=new RemoteViews(ctx.getPackageName(),R.layout.quick_widget);
         Intent open=new Intent(ctx,LedgerActivity.class).setAction(MANAGE).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent manage=PendingIntent.getActivity(ctx,2,open,FLAGS);
-        boolean undo=!undoKey.isEmpty()&&SystemClock.elapsedRealtime()<expires;
-        root.setTextViewText(R.id.quick_title,undo?status:"快捷记账");
+        boolean hidden=Privacy.maskWidgets(ctx),locked=Privacy.locked(ctx);
+        boolean undo=!locked&&!undoKey.isEmpty()&&SystemClock.elapsedRealtime()<expires;
+        root.setTextViewText(R.id.quick_title,undo?(hidden?"已记一笔":status):"快捷记账");
         root.setTextViewText(R.id.quick_action,undo?"撤销":"管理 ›");
         root.setOnClickPendingIntent(R.id.quick_title,manage);
         root.setOnClickPendingIntent(R.id.quick_action,undo?command(ctx,UNDO,undoKey,""):manage);
         root.setOnClickPendingIntent(R.id.quick_empty,manage);
         try{
-            JSONArray items=Books.get(ctx).savedRows(false);
+            JSONArray items=locked?new JSONArray():Books.get(ctx).savedRows(false);
+            if(locked)root.setTextViewText(R.id.quick_empty,"解锁后查看快捷模板");
             root.removeAllViews(R.id.quick_grid);
             root.setViewVisibility(R.id.quick_empty,items.length()==0?android.view.View.VISIBLE:android.view.View.GONE);
             root.setViewVisibility(R.id.quick_grid,items.length()==0?android.view.View.GONE:android.view.View.VISIBLE);
@@ -58,8 +60,8 @@ public final class QuickWidget extends AppWidgetProvider {
                     String sign=item.getString("kind").equals("out")?"−":"+";
                     RemoteViews cell=new RemoteViews(ctx.getPackageName(),R.layout.quick_item);
                     cell.setImageViewResource(R.id.quick_icon,MonthWidget.icon(name));
-                    cell.setTextViewText(R.id.quick_name,note.isEmpty()?name:note);
-                    cell.setTextViewText(R.id.quick_amount,sign+BigDecimal.valueOf(item.getLong("cents"),2).toPlainString());
+                    cell.setTextViewText(R.id.quick_name,hidden||note.isEmpty()?name:note);
+                    cell.setTextViewText(R.id.quick_amount,hidden?"••••":sign+BigDecimal.valueOf(item.getLong("cents"),2).toPlainString());
                     cell.setOnClickPendingIntent(R.id.quick_item,command(ctx,RECORD,item.getString("uid"),item.toString()));
                     root.addView(R.id.quick_grid,cell);
                 }
@@ -76,7 +78,7 @@ public final class QuickWidget extends AppWidgetProvider {
             super.onReceive(context,intent);
             return;
         }
-        if(intent.getData()==null)return;
+        if(intent.getData()==null||Privacy.locked(context))return;
         Context ctx=context.getApplicationContext();
         String key=intent.getData().getLastPathSegment();
         boolean undo=UNDO.equals(action);

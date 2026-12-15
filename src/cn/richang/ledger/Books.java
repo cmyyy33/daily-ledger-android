@@ -14,7 +14,7 @@ final class Books extends SQLiteOpenHelper {
         if (shared == null) shared = new Books(context.getApplicationContext());
         return shared;
     }
-    private Books(Context context) { super(context, "daily.db", null, 11); }
+    private Books(Context context) { super(context, "daily.db", null, 12); }
     @Override public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
         db.enableWriteAheadLogging();
@@ -87,6 +87,23 @@ final class Books extends SQLiteOpenHelper {
         createSettingsTable(db);
         createTools(db);
         Recurring.create(db);
+        addAdjustments(db);
+    }
+    private static void addAdjustments(SQLiteDatabase db){
+        for(String table:new String[]{"entries","trash"}){
+            db.execSQL("ALTER TABLE "+table+" ADD COLUMN refund INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE "+table+" ADD COLUMN reimbursement INTEGER NOT NULL DEFAULT 0");
+        }
+        db.execSQL("ALTER TABLE recurring ADD COLUMN lead INTEGER NOT NULL DEFAULT 0");
+    }
+
+    boolean adjust(String uid,long refund,long reimbursement){
+        if(refund<0||reimbursement<0||refund>99999999999L||reimbursement>99999999999L)return false;
+        ContentValues values=new ContentValues();
+        values.put("refund",refund);
+        values.put("reimbursement",reimbursement);
+        return getWritableDatabase().update("entries",values,"uid=? AND kind='out' AND cents>=?",
+                new String[]{uid,Long.toString(refund+reimbursement)})==1;
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE entries ADD COLUMN tag TEXT NOT NULL DEFAULT ''");
@@ -108,6 +125,7 @@ final class Books extends SQLiteOpenHelper {
         }
         if(oldVersion<10 && newVersion>=10)createTools(db);
         if(oldVersion<11 && newVersion>=11)Recurring.create(db);
+        if(oldVersion<12 && newVersion>=12)addAdjustments(db);
     }
     static String group(String category) {
         switch(category) {
@@ -133,7 +151,8 @@ final class Books extends SQLiteOpenHelper {
                 values.put("created_ms",System.currentTimeMillis());
                 id=db.insertOrThrow("entries", null, values);
             }
-            else if (db.update("entries", values, "id=?",new String[]{Long.toString(id)})!=1) throw new IllegalArgumentException();
+            else if (db.update("entries", values, "id=? AND uid=? AND refund+reimbursement<=CAST(? AS INTEGER)",
+                    new String[]{Long.toString(id),data.getString("uid"),Long.toString(kind.equals("in")?0:cents)})!=1) throw new IllegalArgumentException();
             if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
             db.execSQL("DELETE FROM editor_draft");
             db.setTransactionSuccessful();
@@ -229,12 +248,12 @@ final class Books extends SQLiteOpenHelper {
         try {
             if (clean.matches("\\d{1,9}\\.?")) {
                 long yuan = Long.parseLong(clean.replace(".", ""));
-                sql.append(" OR cents BETWEEN ? AND ?");
+                sql.append(" OR CAST(cents-refund-reimbursement AS INTEGER) BETWEEN ? AND ?");
                 args.add(Long.toString(yuan * 100L));
                 args.add(Long.toString(yuan * 100L + 99L));
             } else if (clean.matches("\\d{0,9}\\.\\d{1,2}")) {
                 long exact = new BigDecimal(clean).movePointRight(2).longValueExact();
-                sql.append(" OR cents=?");
+                sql.append(" OR CAST(cents-refund-reimbursement AS INTEGER)=?");
                 args.add(Long.toString(exact));
             }
         } catch (RuntimeException ignored) {}
@@ -250,7 +269,7 @@ final class Books extends SQLiteOpenHelper {
     }
     private JSONArray queryEntries(String condition,String[] baseArgs,String search) throws JSONException {
         JSONArray result = new JSONArray();
-        StringBuilder sql = new StringBuilder("SELECT id, day, kind, category, cents, note, tag, uid FROM entries WHERE ").append(condition);
+        StringBuilder sql = new StringBuilder("SELECT id, day, kind, category, cents-refund-reimbursement, note, tag, uid,cents,refund,reimbursement FROM entries WHERE ").append(condition);
         java.util.ArrayList<String> args = new java.util.ArrayList<>(Arrays.asList(baseArgs));
         appendSearch(sql, args, search);
         sql.append(" ORDER BY day DESC,id DESC");
@@ -259,7 +278,8 @@ final class Books extends SQLiteOpenHelper {
                 String category = cursor.getString(3);
                 result.put(new JSONObject().put("id",cursor.getLong(0)).put("day",cursor.getString(1))
                         .put("kind",cursor.getString(2)).put("category",category).put("group","out".equals(cursor.getString(2))?group(category):category)
-                        .put("cents",cursor.getLong(4)).put("note",cursor.getString(5)).put("tag",cursor.getString(6)).put("uid",cursor.getString(7)));
+                        .put("cents",cursor.getLong(4)).put("note",cursor.getString(5)).put("tag",cursor.getString(6)).put("uid",cursor.getString(7))
+                        .put("original",cursor.getLong(8)).put("refund",cursor.getLong(9)).put("reimbursement",cursor.getLong(10)));
             }
         }
         return result;
@@ -267,7 +287,7 @@ final class Books extends SQLiteOpenHelper {
     JSONArray monthlyTotals() throws JSONException {
         JSONArray months = new JSONArray();
         String sql = "SELECT substr(day,1,7), SUM(CASE WHEN kind='in' THEN cents ELSE 0 END), "
-                + "SUM(CASE WHEN kind='out' THEN cents ELSE 0 END) FROM entries GROUP BY substr(day,1,7) ORDER BY 1 DESC";
+                + "SUM(CASE WHEN kind='out' THEN cents-refund-reimbursement ELSE 0 END) FROM entries GROUP BY substr(day,1,7) ORDER BY 1 DESC";
         try (Cursor c = getReadableDatabase().rawQuery(sql, null)) {
             while (c.moveToNext()) months.put(new JSONObject().put("month", c.getString(0))
                     .put("income", c.getLong(1)).put("expense", c.getLong(2)));
@@ -334,7 +354,7 @@ final class Books extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            db.execSQL("INSERT INTO trash SELECT uid,day,kind,category,cents,note,tag,? FROM entries WHERE uid=?",
+            db.execSQL("INSERT INTO trash SELECT uid,day,kind,category,cents,note,tag,?,refund,reimbursement FROM entries WHERE uid=?",
                     new Object[]{System.currentTimeMillis(),uid});
             if(db.delete("entries","uid=?",new String[]{uid})!=1)return false;
             db.setTransactionSuccessful();
@@ -347,7 +367,7 @@ final class Books extends SQLiteOpenHelper {
         try {
             purgeExpired(db);
             ContentValues values=new ContentValues();
-            try(Cursor c=db.rawQuery("SELECT uid,day,kind,category,cents,note,tag FROM trash WHERE uid=?",new String[]{uid})){
+            try(Cursor c=db.rawQuery("SELECT uid,day,kind,category,cents,note,tag,refund,reimbursement FROM trash WHERE uid=?",new String[]{uid})){
                 if(!c.moveToFirst())return false;
                 android.database.DatabaseUtils.cursorRowToContentValues(c,values);
             }
@@ -360,7 +380,7 @@ final class Books extends SQLiteOpenHelper {
     JSONArray savedRows(boolean bin) throws JSONException {
         SQLiteDatabase db=getWritableDatabase();
         if(bin)purgeExpired(db);
-        String sql=bin?"SELECT uid,kind,category,cents,note,day,deleted_at FROM trash ORDER BY deleted_at DESC":
+        String sql=bin?"SELECT uid,kind,category,cents-refund-reimbursement,note,day,deleted_at FROM trash ORDER BY deleted_at DESC":
                 "SELECT uid,kind,category,cents,note FROM templates ORDER BY position,rowid";
         JSONArray result=new JSONArray();
         try(Cursor c=db.rawQuery(sql,null)){

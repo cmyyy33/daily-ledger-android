@@ -82,15 +82,16 @@ public class MonthWidget extends AppWidgetProvider {
         MonthTotals totals = new MonthTotals();
         Books books = Books.get(context);
         try (Cursor c=books.getReadableDatabase().rawQuery(
-            "SELECT kind,category,SUM(cents) FROM entries WHERE day>=? AND day<? GROUP BY kind,category",
+            "SELECT kind,category,SUM(cents-refund-reimbursement) FROM entries WHERE day>=? AND day<? GROUP BY kind,category",
             new String[]{month.atDay(1).toString(),month.plusMonths(1).atDay(1).toString()})) {
             while(c.moveToNext()) {
-                totals.add(c.getString(0), c.getString(1), c.getLong(2));
+                if(c.getLong(2)>0)totals.add(c.getString(0), c.getString(1), c.getLong(2));
             }
         }
         long budget = books.monthlyBudget();
         String titleText = month.getYear()+"年"+month.getMonthValue()+"月";
-        if (budget > 0) {
+        boolean hidden=Privacy.maskWidgets(context);
+        if (budget > 0 && !hidden) {
             long remain = budget - totals.expense;
             String moneyStr = BigDecimal.valueOf(Math.abs(remain), 2).stripTrailingZeros().toPlainString();
             titleText += remain >= 0 ? " · 预算余 " + moneyStr : " · 超支 " + moneyStr;
@@ -100,17 +101,17 @@ public class MonthWidget extends AppWidgetProvider {
         }
         RemoteViews view=new RemoteViews(context.getPackageName(),R.layout.widget);
         view.setTextViewText(R.id.title,titleText);
-        view.setTextViewText(R.id.income,amount(totals.income));
-        view.setTextViewText(R.id.expense,amount(totals.expense));
-        view.setTextViewText(R.id.balance,amount(totals.income-totals.expense));
+        view.setTextViewText(R.id.income,hidden?"••••":amount(totals.income));
+        view.setTextViewText(R.id.expense,hidden?"••••":amount(totals.expense));
+        view.setTextViewText(R.id.balance,hidden?"••••":amount(totals.income-totals.expense));
         view.setViewVisibility(R.id.empty, totals.expense == 0 ? View.VISIBLE : View.GONE);
         view.removeAllViews(R.id.ranks);
-        for (Map.Entry<String,Long> item : totals.topCategories()) {
+        if(!Privacy.locked(context))for (Map.Entry<String,Long> item : totals.topCategories()) {
             RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.rank_row);
             double share = (double)item.getValue() / totals.expense;
             row.setImageViewResource(R.id.icon,icon(item.getKey()));
             row.setTextViewText(R.id.name,item.getKey()+String.format(Locale.ROOT," %.1f%%",share*100));
-            row.setTextViewText(R.id.value,BigDecimal.valueOf(item.getValue(),2).stripTrailingZeros().toPlainString());
+            row.setTextViewText(R.id.value,hidden?"••••":BigDecimal.valueOf(item.getValue(),2).stripTrailingZeros().toPlainString());
             row.setProgressBar(R.id.bar,1000,Math.max(1,(int)Math.round(share*1000)),false);
             view.addView(R.id.ranks,row);
         }

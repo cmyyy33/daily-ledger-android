@@ -1,7 +1,7 @@
 'use strict';
 const chart={unit:'month',linked:true,anchor:null,kind:'out',group:null,sort:'amount',point:null,expanded:false};
 const palette=['#8984ec','#60bc94','#ef9a3f','#f8da63','#63b8ea','#e56b9c','#86a7ab','#cfa4de'];
-const numberText=cents=>(cents/100).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const numberText=cents=>amountsHidden?'••••':(cents/100).toLocaleString('zh-CN',{maximumFractionDigits:2});
 function shifted(iso,days){
     const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+days);return localISO(d);
 }
@@ -180,9 +180,9 @@ function dismissTip(keepPoint=false){
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.linePlot'))dismissTip()},true);
 function rankRow(name,icon,cents,total,action,day,largest=total){
     const row=el(action?'button':'div','rankRow'),body=el('div','rankBody'),line=el('div','rankLine');
-    const pct=100*cents/total;
+    const pct=total?100*cents/total:0;
     line.append(el('span','rankName',name),el('span','share',pct.toFixed(1)+'%'),el('span','rankValue',numberText(cents)));
-    const bar=el('div','rankBar');bar.style.width=(100*cents/largest)+'%';
+    const bar=el('div','rankBar');bar.style.width=(largest?100*cents/largest:0)+'%';
     body.append(line,bar);if(day)body.append(el('small','muted',day));
     row.append(iconBadge(icon),body);if(action)row.onclick=action;return row;
 }

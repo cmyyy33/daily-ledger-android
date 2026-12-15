@@ -18,7 +18,7 @@ function loadScripts(files) {
         String,
         Error,
         document: { addEventListener() {} },
-        window: {},
+        window: { addEventListener() {} },
     };
     vm.createContext(sandbox);
     for (const file of files) {
@@ -215,4 +215,28 @@ test('分类对比保留今年新增和去年独有的分类，收支同名不�
     assert.equal(b.rate,'—');
     assert.equal(annual.annualSummary([]).rate,'—');
     assert.equal(annual.annualDelta(0),'持平');
+});
+
+test('累计退款与报销按分抵扣，允许全额和撤销', () => {
+    assert.deepEqual({...annual.adjustment(105,' .50 ','0.55')},{refund:50,paid:55,net:0});
+    assert.equal(annual.adjustment(1000,'','').net,1000);
+    assert.equal(annual.adjustment(99999999999,'999999999.98','.01').net,0);
+    assert.equal(annual.adjustment(310,'1.2','1.89').net,1);
+});
+
+test('超额抵扣、负数、非法输入或超过两位小数不能保存', () => {
+    for(const value of ['1.23','-0.01','0.001','1e9','NaN','.','1+2','1,000']){
+        assert.throws(()=>annual.adjustment(123,value,'0.01'));
+    }
+});
+
+test('金额遮挡不影响统计，年度报告保留已全额退回的类别', () => {
+    const app=loadScripts(['assets/model.js','assets/analytics.js','assets/annual.js']);
+    const report=app.annualSummary([{day:'2026-01-01',kind:'out',group:'交通',cents:0,original:2000}]);
+    assert.ok(report.groups.out.has('交通'));
+    assert.equal(report.expense,0);
+    vm.runInContext('amountsHidden=true',app);
+    assert.equal(vm.runInContext('money(12345)',app),'••••');
+    assert.equal(vm.runInContext('numberText(12345)',app),'••••');
+    assert.equal(app.totals([{kind:'out',cents:580}]).balance,-580);
 });

@@ -13,7 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 final class Recurring {
-    static final String SELECT = "SELECT uid,kind,category,cents,note,frequency,anchor,until_day,through_day,paused FROM recurring";
+    static final String SELECT = "SELECT uid,kind,category,cents,note,frequency,anchor,until_day,through_day,paused,lead FROM recurring";
 
     static void create(SQLiteDatabase db) {
         db.execSQL("ALTER TABLE entries ADD COLUMN created_ms INTEGER NOT NULL DEFAULT 0");
@@ -49,6 +49,15 @@ final class Recurring {
         return day;
     }
 
+    private static int lead(int days){
+        if(days!=0&&days!=1&&days!=3&&days!=7)throw new IllegalArgumentException("lead");
+        return days;
+    }
+    static LocalDate reminderDate(LocalDate due,int days,LocalDate today){
+        if(days==0||!due.isAfter(today)||today.isBefore(due.minusDays(days)))return null;
+        return due;
+    }
+
     static boolean save(SQLiteDatabase db,JSONObject rule,LocalDate today) throws JSONException {
         String uid=rule.optString("uid","");
         String kind=rule.getString("kind"),category=rule.getString("category").trim();
@@ -64,6 +73,7 @@ final class Recurring {
         values.put("frequency",frequency);
         values.put("anchor",anchor);
         values.put("until_day",until);
+        values.put("lead",lead(rule.optInt("lead",0)));
         if(uid.isEmpty()){
             values.put("uid",UUID.randomUUID().toString().replace("-",""));
             values.put("through_day",today.minusDays(1).toString());
@@ -96,9 +106,9 @@ final class Recurring {
         String until=row.getString(8),through=row.getString(9),paused=row.getString(10);
         validate(kind,category,cents,note,frequency,anchor,until);
         date(through);
-        if(row.length()!=11||!uid.matches("[0-9a-f]{32}")||!paused.matches("[01]"))throw new IllegalArgumentException("rule");
-        db.execSQL("INSERT OR IGNORE INTO recurring VALUES(?,?,?,?,?,?,?,?,?,?)",
-                new Object[]{uid,kind,category,cents,note,frequency,anchor,until,through,paused});
+        if((row.length()!=11&&row.length()!=12)||!uid.matches("[0-9a-f]{32}")||!paused.matches("[01]"))throw new IllegalArgumentException("rule");
+        db.execSQL("INSERT OR IGNORE INTO recurring VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                new Object[]{uid,kind,category,cents,note,frequency,anchor,until,through,paused,row.length()==11?0:lead(Integer.parseInt(row.getString(11)))});
         db.execSQL("UPDATE recurring SET through_day=? WHERE uid=? AND through_day<?",new Object[]{through,uid,through});
     }
 
@@ -123,7 +133,7 @@ final class Recurring {
                 result.put(new JSONObject().put("uid",c.getString(0)).put("kind",c.getString(1))
                         .put("category",c.getString(2)).put("cents",c.getLong(3)).put("note",c.getString(4))
                         .put("frequency",c.getString(5)).put("anchor",c.getString(6)).put("until",end)
-                        .put("next",finished?"":due.toString()).put("paused",c.getLong(9)!=0));
+                        .put("next",finished?"":due.toString()).put("lead",c.getLong(10)).put("paused",c.getLong(9)!=0));
             }
         }
         return result;

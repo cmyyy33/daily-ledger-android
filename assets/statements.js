@@ -41,12 +41,44 @@ function renderRoute(){
 }
 function receiptPage(row,header,body){
     const name=el('div','receiptName');name.append(iconBadge(row.category),el('strong','',row.group||row.category));header.append(name);
-    const fields=[['类型',row.kind==='out'?'支出':'收入'],['金额',money(row.cents)],['日期',prettyDay(row.day)],['分类',row.category],['备注',row.note||'—']];
+    const fields=[['类型',row.kind==='out'?'支出':'收入'],[row.refund||row.reimbursement?'净支出':'金额',money(row.cents)],['日期',prettyDay(row.day)],['分类',row.category],['备注',row.note||'—']];
+    if(row.refund||row.reimbursement){
+        fields.splice(1,0,['原始支出',money(row.original)],['退款',money(row.refund)],['报销',money(row.reimbursement)]);
+    }
     if(row.tag)fields.push(['标签',row.tag]);
     for(const [label,value] of fields){const line=el('div','fact');line.append(el('span','',label),el('strong','',value));body.append(line)}
     const footer=el('footer','receiptActions');
     const remove=action('删除',()=>deleteEntry(row));remove.dataset.delete='';
+    if(row.kind==='out')footer.append(action('退款 / 报销',()=>adjustEntry(row)));
     footer.append(action('编辑',()=>openEditor(row)),remove);body.append(footer);
+}
+function adjustEntry(row){
+    if(amountsHidden){notice('请先在隐私设置中显示金额');return}
+    const dialog=$('adjustDialog'),refund=$('refundValue'),paid=$('paidValue');
+    const original=row.original??row.cents;
+    $('grossValue').textContent='¥'+money(original);
+    refund.value=row.refund?(row.refund/100).toFixed(2):'';
+    paid.value=row.reimbursement?(row.reimbursement/100).toFixed(2):'';
+    function preview(){
+        try{
+            const values=adjustment(original,refund.value,paid.value);
+            $('netValue').textContent='净支出  ¥'+money(values.net);
+            return values;
+        }catch(error){$('netValue').textContent=error.message}
+    }
+    refund.oninput=paid.oninput=preview;
+    preview();
+    $('adjustForm').onsubmit=e=>{
+        e.preventDefault();
+        const result=preview();
+        if(!result)return;
+        if(!Ledger.adjust(row.uid,result.refund,result.paid)){
+            $('netValue').textContent='保存失败，请重新打开明细';return;
+        }
+        Object.assign(row,{original,refund:result.refund,reimbursement:result.paid,cents:result.net});
+        dialog.close();renderRoute();cue('saved');notice('已更新净支出');
+    };
+    dialog.showModal();
 }
 function monthlyMap(){
     const data=JSON.parse(Ledger.monthlyTotals());if(!data)throw Error('read');
@@ -162,7 +194,7 @@ function monthReport(month,header,body){
         const strip=el('div','balanceStrip'),bar=el('i');bar.style.width=value/Math.max(1,sum.income,sum.expense)*65+'%';
         strip.append(el('small','',label),bar,el('span','',numberText(value)));first.append(strip);
     }
-    const categories=section(body,'支出类别'),ring=el('div','reportRing'),groups=grouped(out,r=>r.group);
+    const categories=section(body,'支出类别'),ring=el('div','reportRing'),groups=grouped(out,r=>r.group).filter(g=>g[1]>0);
     donut(groups,sum.expense,'总支出',ring);categories.append(ring);
     for(const [i,g] of groups.entries()){const item=ring.querySelectorAll('.ringItem')[i];item.append(el('span','legendAmount',numberText(g[1])))}
     const rankHead=el('div','rankHead');rankHead.append(el('h3','','支出排行'),action('查看更多 ›',()=>pushPage({type:'ranking',month})));categories.append(rankHead);

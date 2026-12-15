@@ -22,6 +22,8 @@ public final class RecurringJob extends JobService {
         SQLiteDatabase db=Books.get(context).getWritableDatabase();
         int added=Recurring.run(db,LocalDate.now());
         if(added>0)MonthWidget.refresh(context);
+        try{remind(context,db,LocalDate.now());}
+        catch(Exception ex){Log.w("Ledger","Reminder unavailable",ex);}
         try(Cursor c=db.rawQuery("SELECT 1 FROM recurring WHERE paused=0 "+
                 "AND (until_day='' OR through_day<until_day) LIMIT 1",null)){
             JobScheduler scheduler=context.getSystemService(JobScheduler.class);
@@ -37,6 +39,50 @@ public final class RecurringJob extends JobService {
             Log.w("Ledger","Background scheduling unavailable",e);
         }
         return added;
+    }
+
+    static boolean notificationsEnabled(Context context){
+        android.app.NotificationManager manager=context.getSystemService(android.app.NotificationManager.class);
+        if(manager==null||!manager.areNotificationsEnabled())return false;
+        android.app.NotificationChannel channel=manager.getNotificationChannel("recurring");
+        return channel==null||channel.getImportance()!=android.app.NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private static void remind(Context context,SQLiteDatabase db,LocalDate today) throws Exception {
+        android.app.NotificationManager manager=context.getSystemService(android.app.NotificationManager.class);
+        if(!notificationsEnabled(context))return;
+        String channel="recurring";
+        android.content.SharedPreferences sent=context.getSharedPreferences("reminders",0);
+        java.util.Set<String> expired=new java.util.HashSet<>(sent.getAll().keySet());
+        org.json.JSONArray rules=Recurring.list(db);
+        for(int i=0;i<rules.length();i++){
+            org.json.JSONObject rule=rules.getJSONObject(i);
+            if(rule.getBoolean("paused")||rule.getString("next").isEmpty())continue;
+            LocalDate due=Recurring.reminderDate(LocalDate.parse(rule.getString("next")),rule.getInt("lead"),today);
+            String id=rule.getString("uid");
+            if(due==null)continue;
+            expired.remove(id);
+            if(due.toString().equals(sent.getString(id,"")))continue;
+            manager.createNotificationChannel(new android.app.NotificationChannel(channel,"周期记账提醒",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            if(manager.getNotificationChannel(channel).getImportance()==0)return;
+            android.content.Intent open=new android.content.Intent(context,LedgerActivity.class)
+                    .setAction("cn.richang.ledger.RULES").addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            String name=Privacy.maskWidgets(context)?"一笔周期账目":rule.getString("category");
+            manager.notify(id,1,new android.app.Notification.Builder(context,channel)
+                    .setSmallIcon(R.drawable.notebook).setContentTitle("周期记账提醒")
+                    .setContentText(name+" 将于 "+due+" 自动记账")
+                    .setTimeoutAfter(java.time.Duration.between(java.time.ZonedDateTime.now(),
+                        due.atStartOfDay(java.time.ZoneId.systemDefault())).toMillis())
+                    .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+                    .setContentIntent(android.app.PendingIntent.getActivity(context,9,open,android.app.PendingIntent.FLAG_IMMUTABLE))
+                    .setAutoCancel(true).build());
+            sent.edit().putString(id,due.toString()).apply();
+        }
+        for(String id:expired){
+            manager.cancel(id,1);
+            sent.edit().remove(id).apply();
+        }
     }
 
     @Override public boolean onStartJob(JobParameters params){

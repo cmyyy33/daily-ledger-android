@@ -108,7 +108,8 @@ function drawRecords(){
         for(const row of list){
             const button=el('button','record'),desc=el('span','desc'),incoming=row.kind==='in';
             desc.append(el('strong','',row.note||row.category));
-            if(row.note)desc.append(el('small','',row.category));
+            if(row.note||row.refund||row.reimbursement)desc.append(el('small','',
+                [row.note?row.category:'',row.refund?'已退款':'',row.reimbursement?'已报销':''].filter(Boolean).join(' · ')));
             button.append(iconBadge(row.category),desc,el('b',incoming?'positive':'',(incoming?'+':'−')+money(row.cents)));
             bindRecord(button,row);box.append(button);
         }
@@ -124,7 +125,8 @@ function openEditor(row,repeat=false,draft=null) {
     if(!$('home').hidden&&!topPage()&&!draft)homeScroll=window.scrollY;
     edit=repeat?null:row;kind=row?row.kind:'out';category=row?row.category:firstCategory();
     editorSeed=row;
-    $('expression').value=row?(row.cents/100).toFixed(2):'';
+    $('expression').value=row?((row.original??row.cents)/100).toFixed(2):'';
+    if(row&&!repeat&&(row.refund||row.reimbursement))notice('正在编辑原始金额，已到账抵扣将保留');
     replaceAmount=repeat;
     $('note').value=row?row.note:'';$('entryDay').value=edit?edit.day:localISO();
     if(draft){
@@ -298,16 +300,19 @@ function save(){
         const day=$('entryDay').value,cat=category;
         if(!/^[1-9]\d{3}-\d\d-\d\d$/.test(day))throw Error('请选择正确的日期');
         if(!cat)throw Error('请先选择分类，或点右上角 ＋ 恢复分类');
-        const entry={id:edit?edit.id:0,day,kind,category:cat,cents,note:$('note').value.trim()};
-        const warning=budgetCrossing(entry,edit);
+        const deducted=(edit?.refund||0)+(edit?.reimbursement||0);
+        if(deducted&&kind!=='out')throw Error('请先清空这笔支出的退款和报销');
+        if(cents<deducted)throw Error('原金额不能低于退款和报销之和');
+        const entry={id:edit?edit.id:0,uid:edit?.uid,day,kind,category:cat,cents,note:$('note').value.trim()};
+        const warning=budgetCrossing({...entry,cents:cents-deducted},edit);
         const id=Ledger.save(JSON.stringify(entry));
         if(!id)throw Error('保存失败，请检查后重试');
-        if(edit&&topPage()?.type==='receipt')Object.assign(topPage().row,entry,{group:kind==='out'&&mealNames.includes(cat)?'餐饮':cat});
+        if(edit&&topPage()?.type==='receipt')Object.assign(topPage().row,entry,{original:cents,cents:cents-deducted,group:kind==='out'&&mealNames.includes(cat)?'餐饮':cat});
         if(!edit&&!selectedRange&&!explicitDateFilter&&!$('search').value)date=day;
         const isNew=!edit;
         leaveEditor(true);cue('saved');
         if(isNew&&duplicateNotice(JSON.parse(Ledger.entry(id))[0],warning))return;
-        actionNotice(warning||'已保存 '+cat+' ¥'+money(cents),'查看这笔',()=>{
+        actionNotice(warning||'已保存 '+cat+' ¥'+money(cents-deducted),'查看这笔',()=>{
             const row=JSON.parse(Ledger.entry(id))[0];
             if(row&&topPage()?.row?.id!==row.id)openReceipt(row);
         });
@@ -315,7 +320,7 @@ function save(){
 }
 function handleBack(){
     if(dismissRowMenu())return true;
-    for(const id of ['templateDialog','confirmReplace','budgetDialog','filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
+    for(const id of ['privacyDialog','adjustDialog','templateDialog','confirmReplace','budgetDialog','filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
     if($('dateSheet').open){$('dateSheet').close();return true}
     if(!$('finishNote').hidden){finishNote();return true}
     if(!$('editor').hidden){leaveEditor();return true}
@@ -327,6 +332,25 @@ function handleBack(){
     return false;
 }
 $('detailTab').onclick=()=>selectTab('detail');$('chartTab').onclick=()=>selectTab('chart');
+function syncPrivacy(){
+    const wasHidden=amountsHidden;
+    amountsHidden=!!Ledger.masked?.();
+    document.documentElement.classList.toggle('masked',amountsHidden);
+    $('privacyLink').textContent=amountsHidden?'金额已隐藏':'隐私设置';
+    $('maskToggle').setAttribute('aria-checked',String(amountsHidden));
+    $('lockToggle').setAttribute('aria-checked',String(!!Ledger.protectedBook?.()));
+    if(wasHidden!==amountsHidden){
+        dismissActionNotice();show('toast',false);dismissTip(true);
+        $('subpage').replaceChildren();
+        $('undoText').textContent='';
+        $('toast').textContent='';
+        $('trend').replaceChildren();
+        draw();
+    }
+}
+$('privacyLink').onclick=()=>{syncPrivacy();$('privacyDialog').showModal()};
+$('maskToggle').onclick=()=>Ledger.mask(!amountsHidden);
+$('lockToggle').onclick=()=>Ledger.toggleLock();
 $('billLink').onclick=()=>pushPage({type:'bills',mode:'month',year:date.slice(0,4)});
 $('fxLink').onclick=()=>pushPage({type:'fx',from:'USD',to:'CNY',amount:'1'});
 $('filterLink').onclick=$('period').onclick=()=>openCalendar('detail');
@@ -489,5 +513,6 @@ document.addEventListener('visibilitychange',()=>{
     else refreshDay();
 });
 setInterval(()=>{if(!document.hidden)refreshDay()},60000);
+syncPrivacy();
 draw();
 resumeDraft();

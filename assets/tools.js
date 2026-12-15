@@ -163,10 +163,12 @@ function templateDialog(seed={},editing=false,recurring=false){
     show('ruleFields',recurring);
     $('ruleStart').required=recurring;
     $('ruleStart').value=recurring?(seed.anchor||localISO()):'';
+    $('ruleLead').value=String(seed.lead||0);
     $('ruleEnd').value=seed.until||'';
     $('ruleFrequency').value=seed.frequency||'month';
-    $('ruleHint').textContent='从今天起按所选日期自动记账。短月按月末记，结束日期当天也计入。';
-    amount.value=seed.cents?(seed.cents/100).toFixed(2):'';
+    $('ruleHint').textContent='从今天起按所选日期自动记账。短月按月末记，提醒仅针对下一笔，需开启通知，后台受限时可能延迟。';
+    const gross=seed.original??seed.cents;
+    amount.value=gross?(gross/100).toFixed(2):'';
     $('templateNote').value=seed.note||'';
     $('templateError').textContent='';
     $('templateForm').onsubmit=e=>{
@@ -181,6 +183,7 @@ function templateDialog(seed={},editing=false,recurring=false){
                 item.frequency=$('ruleFrequency').value;
                 item.anchor=$('ruleStart').value;
                 item.until=$('ruleEnd').value;
+                item.lead=Number($('ruleLead').value);
                 if(!item.anchor||item.until&&item.until<item.anchor)throw Error('请检查起止日期');
                 if(!editing&&item.until&&item.until<localISO())throw Error('结束日期不能早于今天');
                 if(!Ledger.updateRecurring('save',JSON.stringify(item)))throw Error('规则保存失败，请重试');
@@ -281,6 +284,8 @@ function recurringPage(body){
     const card=section(body);
     card.append(action('＋ 新建周期记账',()=>templateDialog({},false,true),'toolButton'));
     card.append(el('p','toolHint','到期自动入账，打开账本时补记漏掉的日期。暂停期间跳过，删除规则保留已记账目。'));
+    if(rules.some(r=>r.lead&&!r.paused&&r.next)&&Ledger.remindersEnabled?.()===false)
+        card.append(action('提醒通知已关闭 · 前往系统设置 ›',()=>Ledger.notificationSettings(),'toolButton'));
     const labels={day:'每天',week:'每周',month:'每月',year:'每年'};
     for(const rule of rules){
         const panel=el('div','rulePanel');
@@ -289,6 +294,10 @@ function recurringPage(body){
         const state=rule.paused?'已暂停':rule.next?'下次 '+rule.next:'已结束';
         info.append(el('strong','',rule.note||rule.category),
             el('small','',rule.category+' · '+labels[rule.frequency]+' · '+state));
+        if(rule.lead&&rule.next&&!rule.paused){
+            const start=shifted(rule.next,-rule.lead);
+            info.append(el('small','','提前 '+rule.lead+' 天提醒 · '+(start<=localISO()?'已进入提醒期':start+' 起')));
+        }
         row.append(iconBadge(rule.category),info,el('b','',(rule.kind==='in'?'+':'−')+money(rule.cents)));
         const buttons=el('div','ruleButtons');
         function change(op){

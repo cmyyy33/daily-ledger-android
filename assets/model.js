@@ -47,7 +47,20 @@ function expensesBy(rows,key) {
 function localISO(date=new Date()) {
     return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 }
-const money = cents => (cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+let amountsHidden=typeof Ledger!=='undefined'&&!!Ledger.masked?.();
+function adjustment(original,refundText,paidText){
+    function parse(text){
+        const raw=text.trim();
+        if(!raw)return 0;
+        if(!/^(?:\d{1,9}(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw))throw Error('请输入最多两位小数的金额');
+        const [a,b='']=raw.split('.');
+        return Number(a)*100+Number(b.padEnd(2,'0'));
+    }
+    const refund=parse(refundText),paid=parse(paidText);
+    if(refund+paid>original)throw Error('退款和报销之和不能超过原支出');
+    return {refund,paid,net:original-refund-paid};
+}
+const money = cents => amountsHidden?'••••': (cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 function preferredMeal(meals, hour=new Date().getHours(), minute=new Date().getMinutes()) {
     if (!meals || !meals.length) return '';
     const mins = hour * 60 + minute;

@@ -1,16 +1,16 @@
 # 日常账本
 
-一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.18，支持 Android 8.0 及以上，安装包轻量小巧。
+一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.19，支持 Android 8.0 及以上，安装包轻量小巧。
 
 ## 下载与安装
 
-[下载 v1.18 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.18/daily-ledger-v1.18.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.18/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
+[下载 v1.19 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.19/daily-ledger-v1.19.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.19/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
 
 在安卓手机上打开 APK 即可安装。已安装原签名版本的用户可直接覆盖更新。
 
-## v1.18 更新
+## v1.19 更新
 
-新增隐私设置，应用与两个桌面小部件可同步隐藏金额。应用锁支持系统生物识别或锁屏密码，Android 8 使用锁屏密码。支出详情可填写累计退款和报销，按原消费日净额统计。周期记账可提前 1、3、7 天提醒，需允许系统通知。支持覆盖升级和导入旧版备份，新备份需使用 v1.18 或更新版本读取。导出文件未加密，请妥善保管。
+新增本地规则版随手记。输入多笔收支，逐笔核对和修改后再统一入账。支出图表新增消费时光机、单笔和单日排行榜、常用备注排行，以及区分工作日和周末的月底预测。年度报告支持预览并导出 1080 × 1920 PNG 海报到 Download/日常账本。沿用原签名与备份格式，可直接覆盖更新。
 
 ## 功能
 

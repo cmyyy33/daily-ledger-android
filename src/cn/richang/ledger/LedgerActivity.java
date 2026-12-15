@@ -100,7 +100,7 @@ public class LedgerActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void applySystemBars(Configuration config){
         boolean dark=(config.uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
-        getWindow().setStatusBarColor(Color.parseColor(dark?"#2C2618":"#F8DC66"));
+        getWindow().setStatusBarColor(Color.parseColor(dark?"#3B321E":"#FFE17C"));
         getWindow().setNavigationBarColor(Color.parseColor(dark?"#151517":"#FFFFFF"));
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController controller=getWindow().getDecorView().getWindowInsetsController();
@@ -123,7 +123,11 @@ public class LedgerActivity extends Activity {
         if(ready && pendingRules && screen!=null){
             pendingRules=false;
             getIntent().setAction(null);
-            screen.evaluateJavascript("openQuickTemplates();if(topPage()?.type==='templates'){topPage().mode='rules';renderRoute()}",null);
+            Uri source=getIntent().getData();
+            String book=source==null?null:source.getLastPathSegment();
+            if(book!=null&&!book.equals(Catalog.current(Books.get(this).getReadableDatabase())))
+                screen.evaluateJavascript("openLibrary()",null);
+            else screen.evaluateJavascript("openQuickTemplates();if(topPage()?.type==='templates'){topPage().mode='rules';renderRoute()}",null);
         }
         if(ready && pendingTemplates && screen!=null){
             pendingTemplates=false;
@@ -225,19 +229,21 @@ public class LedgerActivity extends Activity {
             pendingReplace=false;
             if(result==RESULT_OK && data!=null && data.getData()!=null){
                 Uri selected=data.getData();
-                fileWorker.execute(()->restore(selected,replace));
+                String book=Catalog.current(Books.get(this).getReadableDatabase());
+                evaluate("restoreBusy(true)");
+                fileWorker.execute(()->restore(selected,replace,book));
             }
         }
     }
-    private void restore(Uri uri,boolean replace){
+    private void restore(Uri uri,boolean replace,String book){
         try(InputStream in=getContentResolver().openInputStream(uri)){
-            String status=Transfers.restore(Books.get(this).getWritableDatabase(),in,replace);
+            String status=Transfers.restore(Books.get(this).getWritableDatabase(),in,replace,book);
             runOnUiThread(()->MonthWidget.refresh(getApplicationContext()));
             runOnUiThread(()->QuickWidget.refresh(getApplicationContext()));
-            evaluate("renderRoute()");checkRecurring();message(status);
-        }catch(Exception e){message("导入失败，请检查备份文件是否完整或已移动");}
+            evaluate("resetBookState()");checkRecurring();message(status);
+        }catch(Exception e){evaluate("restoreBusy(false)");message("导入失败，请检查备份文件是否完整或已移动");}
     }
-    private void export(String type,String start,String end,String search){
+    private void export(String type,String start,String end,String search,String book){
         File stage=null;
         try{
             boolean backup="backup".equals(type);
@@ -246,7 +252,7 @@ public class LedgerActivity extends Activity {
             stage=File.createTempFile("export-",".tmp",getCacheDir());
             try(OutputStream out=new FileOutputStream(stage)){
                 if(backup)Transfers.backup(Books.get(this).getReadableDatabase(),out);
-                else Transfers.report(Books.get(this).getReadableDatabase(),out,start,end,search);
+                else Transfers.report(Books.get(this).getReadableDatabase(),out,start,end,search,book);
             }
             LedgerFiles.Saved saved=files.publish(stage,LedgerFiles.name(prefix,backup?".ledger":".csv"),
                     backup?"application/octet-stream":"text/csv",null);
@@ -300,16 +306,36 @@ public class LedgerActivity extends Activity {
                 catch(Exception e){evaluate("showBackupLibrary(null)");}
                 return;
             }
-            export(type,request.getString("start"),request.getString("end"),request.getString("search"));
+            export(type,request.getString("start"),request.getString("end"),request.getString("search"),request.getString("book"));
         });
     }
     private void requestStorage(String type,String start,String end,String search){
         Bundle request=new Bundle();request.putString("type",type);request.putString("start",start);
+        request.putString("book",Catalog.current(Books.get(this).getReadableDatabase()));
         request.putString("end",end);request.putString("search",search);
         runOnUiThread(()->storageAction(request));
     }
     private void sendBackupCheck(){evaluate("setBackupCheck("+JSONObject.quote(daily.check())+")");}
     private final class Bridge {
+        @JavascriptInterface public String bookTitle(){
+            return Catalog.title(Books.get(LedgerActivity.this).getReadableDatabase());
+        }
+        @JavascriptInterface public String books(){
+            try{return Catalog.list(Books.get(LedgerActivity.this).getReadableDatabase(),
+                    java.time.YearMonth.now().toString()).toString();}
+            catch(Exception ex){return "null";}
+        }
+        @JavascriptInterface public boolean changeBook(String action,String id,String name){
+            try{
+                if(!Catalog.change(Books.get(LedgerActivity.this).getWritableDatabase(),action,id,name))return false;
+            }catch(RuntimeException ex){return false;}
+            queueBackup();
+            runOnUiThread(()->{
+                MonthWidget.refresh(getApplicationContext());
+                QuickWidget.refresh(getApplicationContext());
+            });
+            return true;
+        }
         @JavascriptInterface public boolean masked(){return Privacy.masked(LedgerActivity.this);}
         @JavascriptInterface public boolean protectedBook(){return Privacy.locked(LedgerActivity.this);}
         @JavascriptInterface public void mask(boolean value){runOnUiThread(()->privacy.mask(value));}
@@ -379,13 +405,16 @@ public class LedgerActivity extends Activity {
         }
         @JavascriptInterface public void importBackup(String uri){importBackup(uri,false);}
         @JavascriptInterface public void importBackup(String uri,boolean replace){
+            String book=Catalog.current(Books.get(LedgerActivity.this).getReadableDatabase());
+            evaluate("restoreBusy(true)");
             fileWorker.execute(()->{
                 try{
                     JSONArray available=files.backups();
                     for(int i=0;i<available.length();i++)if(uri.equals(available.getJSONObject(i).getString("uri"))){
-                        restore(Uri.parse(uri),replace);return;
+                        restore(Uri.parse(uri),replace,book);return;
                     }
                 }catch(Exception ignored){}
+                evaluate("restoreBusy(false)");
                 message("找不到这份备份，请重新打开备份列表");
             });
         }
@@ -520,7 +549,7 @@ public class LedgerActivity extends Activity {
         }
         @JavascriptInterface public boolean deleteTemplate(String uid){
             try{
-                int count=Books.get(LedgerActivity.this).getWritableDatabase().delete("templates","uid=?",new String[]{uid});
+                int count=Books.get(LedgerActivity.this).getWritableDatabase().delete("templates",Catalog.SCOPE+" AND uid=?",new String[]{uid});
                 if(count>0)templatesChanged();
                 return count>0;
             }catch(RuntimeException e){return false;}

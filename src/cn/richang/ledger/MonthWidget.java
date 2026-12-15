@@ -82,7 +82,7 @@ public class MonthWidget extends AppWidgetProvider {
         MonthTotals totals = new MonthTotals();
         Books books = Books.get(context);
         try (Cursor c=books.getReadableDatabase().rawQuery(
-            "SELECT kind,category,SUM(cents-refund-reimbursement) FROM entries WHERE day>=? AND day<? GROUP BY kind,category",
+            "SELECT kind,category,SUM(cents-refund-reimbursement) FROM entries WHERE "+Catalog.SCOPE+" AND day>=? AND day<? GROUP BY kind,category",
             new String[]{month.atDay(1).toString(),month.plusMonths(1).atDay(1).toString()})) {
             while(c.moveToNext()) {
                 if(c.getLong(2)>0)totals.add(c.getString(0), c.getString(1), c.getLong(2));
@@ -91,6 +91,7 @@ public class MonthWidget extends AppWidgetProvider {
         long budget = books.monthlyBudget();
         String titleText = month.getYear()+"年"+month.getMonthValue()+"月";
         boolean hidden=Privacy.maskWidgets(context);
+        if(!hidden)titleText=Catalog.title(books.getReadableDatabase())+" · "+titleText;
         if (budget > 0 && !hidden) {
             long remain = budget - totals.expense;
             String moneyStr = BigDecimal.valueOf(Math.abs(remain), 2).stripTrailingZeros().toPlainString();

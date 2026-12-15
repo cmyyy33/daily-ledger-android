@@ -75,6 +75,7 @@ final class Recurring {
         values.put("until_day",until);
         values.put("lead",lead(rule.optInt("lead",0)));
         if(uid.isEmpty()){
+            values.put("book_id",Catalog.current(db));
             values.put("uid",UUID.randomUUID().toString().replace("-",""));
             values.put("through_day",today.minusDays(1).toString());
             values.put("paused",0);
@@ -84,9 +85,9 @@ final class Recurring {
         // New frequencies apply from today, never retroactively to the previous interval.
         db.beginTransaction();
         try{
-            db.execSQL("UPDATE recurring SET through_day=max(through_day,?) WHERE uid=?",
+            db.execSQL("UPDATE recurring SET through_day=max(through_day,?) WHERE "+Catalog.SCOPE+" AND uid=?",
                     new Object[]{today.minusDays(1).toString(),uid});
-            if(db.update("recurring",values,"uid=?",new String[]{uid})!=1)return false;
+            if(db.update("recurring",values,Catalog.SCOPE+" AND uid=?",new String[]{uid})!=1)return false;
             db.setTransactionSuccessful();
             return true;
         }finally{db.endTransaction();}
@@ -99,7 +100,7 @@ final class Recurring {
                 (!until.isEmpty()&&date(until).isBefore(start)))throw new IllegalArgumentException("rule");
     }
 
-    static void restore(SQLiteDatabase db,JSONArray row) throws JSONException {
+    static void restore(SQLiteDatabase db,JSONArray row,String book) throws JSONException {
         String uid=row.getString(1),kind=row.getString(2),category=row.getString(3);
         long cents=Long.parseLong(row.getString(4));
         String note=row.getString(5),frequency=row.getString(6),anchor=row.getString(7);
@@ -107,30 +108,32 @@ final class Recurring {
         validate(kind,category,cents,note,frequency,anchor,until);
         date(through);
         if((row.length()!=11&&row.length()!=12)||!uid.matches("[0-9a-f]{32}")||!paused.matches("[01]"))throw new IllegalArgumentException("rule");
-        db.execSQL("INSERT OR IGNORE INTO recurring VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                new Object[]{uid,kind,category,cents,note,frequency,anchor,until,through,paused,row.length()==11?0:lead(Integer.parseInt(row.getString(11)))});
-        db.execSQL("UPDATE recurring SET through_day=? WHERE uid=? AND through_day<?",new Object[]{through,uid,through});
+        db.execSQL("INSERT OR IGNORE INTO recurring VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                new Object[]{book,uid,kind,category,cents,note,frequency,anchor,until,through,paused,row.length()==11?0:lead(Integer.parseInt(row.getString(11)))});
+        db.execSQL("UPDATE recurring SET through_day=? WHERE book_id=? AND uid=? AND through_day<?",new Object[]{through,book,uid,through});
     }
 
     static boolean change(SQLiteDatabase db,String uid,String action,LocalDate today){
-        if("delete".equals(action))return db.delete("recurring","uid=?",new String[]{uid})==1;
+        if("delete".equals(action))return db.delete("recurring",Catalog.SCOPE+" AND uid=?",new String[]{uid})==1;
         if(!"pause".equals(action)&&!"resume".equals(action))return false;
         boolean resume="resume".equals(action);
-        if(resume)db.execSQL("UPDATE recurring SET through_day=max(through_day,?) WHERE uid=? AND paused=1",
+        if(resume)db.execSQL("UPDATE recurring SET through_day=max(through_day,?) WHERE "+Catalog.SCOPE+" AND uid=? AND paused=1",
                 new Object[]{today.minusDays(1).toString(),uid});
         ContentValues values=new ContentValues();
         values.put("paused",resume?0:1);
-        return db.update("recurring",values,"uid=?",new String[]{uid})==1;
+        return db.update("recurring",values,Catalog.SCOPE+" AND uid=?",new String[]{uid})==1;
     }
 
-    static JSONArray list(SQLiteDatabase db) throws JSONException {
+    private static final String WITH_BOOK=SELECT.replace(" FROM recurring",",book_id,(SELECT name FROM books WHERE id=book_id) FROM recurring");
+    static JSONArray list(SQLiteDatabase db) throws JSONException {return list(db,false);}
+    static JSONArray list(SQLiteDatabase db,boolean all) throws JSONException {
         JSONArray result=new JSONArray();
-        try(Cursor c=db.rawQuery(SELECT+" ORDER BY paused,rowid",null)){
+        try(Cursor c=db.rawQuery(WITH_BOOK+(all?"":" WHERE "+Catalog.SCOPE)+" ORDER BY paused,rowid",null)){
             while(c.moveToNext()){
                 LocalDate due=next(date(c.getString(6)),c.getString(5),date(c.getString(8)).plusDays(1));
                 String end=c.getString(7);
                 boolean finished=due.getYear()>9999||(!end.isEmpty()&&due.isAfter(date(end)));
-                result.put(new JSONObject().put("uid",c.getString(0)).put("kind",c.getString(1))
+                result.put(new JSONObject().put("book",c.getString(11)).put("title",c.getString(12)).put("uid",c.getString(0)).put("kind",c.getString(1))
                         .put("category",c.getString(2)).put("cents",c.getLong(3)).put("note",c.getString(4))
                         .put("frequency",c.getString(5)).put("anchor",c.getString(6)).put("until",end)
                         .put("next",finished?"":due.toString()).put("lead",c.getLong(10)).put("paused",c.getLong(9)!=0));
@@ -145,7 +148,7 @@ final class Recurring {
         java.util.List<String[]> progress=new java.util.ArrayList<>();
         db.beginTransaction();
         try{
-            try(Cursor c=db.rawQuery(SELECT+" WHERE paused=0 AND anchor<=? AND through_day<? AND "+
+            try(Cursor c=db.rawQuery(WITH_BOOK+" WHERE paused=0 AND anchor<=? AND through_day<? AND "+
                     "(until_day='' OR through_day<until_day) ORDER BY rowid",new String[]{today.toString(),today.toString()})){
                 while(c.moveToNext()){
                     LocalDate anchor=date(c.getString(6)),until=c.getString(7).isEmpty()?today:date(c.getString(7));
@@ -155,18 +158,18 @@ final class Recurring {
                     if(due.isAfter(end)&&!end.toString().equals(c.getString(7)))continue;
                     while(!due.isAfter(end)){
                         String key=UUID.nameUUIDFromBytes((uid+"/"+due).getBytes(StandardCharsets.UTF_8)).toString().replace("-","");
-                        db.execSQL("INSERT OR IGNORE INTO entries(uid,day,kind,category,cents,note,created_ms) "+
-                                "SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM trash WHERE uid=?)",
-                                new Object[]{key,due.toString(),c.getString(1),c.getString(2),c.getLong(3),c.getString(4),System.currentTimeMillis(),key});
+                        db.execSQL("INSERT OR IGNORE INTO entries(book_id,uid,day,kind,category,cents,note,created_ms) "+
+                                "SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM trash WHERE book_id=? AND uid=?)",
+                                new Object[]{c.getString(11),key,due.toString(),c.getString(1),c.getString(2),c.getLong(3),c.getString(4),System.currentTimeMillis(),c.getString(11),key});
                         try(Cursor count=db.rawQuery("SELECT changes()",null)){
                             if(count.moveToFirst())added+=count.getLong(0);
                         }
                         due=next(anchor,frequency,due.plusDays(1));
                     }
-                    progress.add(new String[]{end.toString(),uid});
+                    progress.add(new String[]{end.toString(),c.getString(11),uid});
                 }
             }
-            for(String[] update:progress)db.execSQL("UPDATE recurring SET through_day=? WHERE uid=?",update);
+            for(String[] update:progress)db.execSQL("UPDATE recurring SET through_day=? WHERE book_id=? AND uid=?",update);
             db.setTransactionSuccessful();
             return added;
         }finally{db.endTransaction();}

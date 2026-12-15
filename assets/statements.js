@@ -23,6 +23,7 @@ function renderRoute(){
     const back=action('←',popPage,'back');back.setAttribute('aria-label','返回');
     header.append(back);host.className=page.type;host.replaceChildren(header,body);
     try{
+        if(page.type==='library')libraryPage(page,header,body);
         if(page.type==='trash')trashPage(header,body);
         if(page.type==='templates')templatesPage(header,body);
         if(page.type==='budgets')budgetsPage(page,header,body);

@@ -324,7 +324,7 @@ function annualPoster(summary,year,end){
     }
     box(0,0,1080,1920,0,'#fff8e4');
     box(0,0,1080,630,0,honey);
-    text('日常账本    /    年度报告',72,102,38,ink,true);
+    text((Ledger.bookTitle?.()||'日常账本')+'    /    年度报告',72,102,38,ink,true,false,655);
     text(year,1008,112,78,ink,true,true);
     text('年度结余（元）',72,229,36);
     text(money(summary.balance),66,369,116,ink,true);
@@ -377,7 +377,7 @@ function posterPage(page,header,body){
         }catch(e){button.disabled=false;button.textContent='重试保存';notice('海报生成失败')}
     },'toolButton');
     button.id='posterSave';
-    body.append(canvas,el('p','toolHint','海报包含收支金额与前五项分类，不含逐笔备注。保存至 Download/日常账本。'),button);
+    body.append(canvas,el('p','toolHint','海报包含账本名称、收支金额与前五项分类，不含逐笔备注。保存至 Download/日常账本。'),button);
 }
 
 function posterDone(ok){

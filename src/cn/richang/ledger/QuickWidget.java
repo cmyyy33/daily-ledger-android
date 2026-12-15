@@ -24,12 +24,12 @@ public final class QuickWidget extends AppWidgetProvider {
     private static final String UNDO="cn.richang.ledger.QUICK_UNDO";
     private static final int FLAGS=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
     private static final Handler main=new Handler(Looper.getMainLooper());
-    private static String undoKey="",status="";
+    private static String undoBook="",undoKey="",status="";
     private static long expires;
 
-    private static PendingIntent command(Context ctx,String action,String key,String snapshot){
+    private static PendingIntent command(Context ctx,String book,String action,String key,String snapshot){
         Intent intent=new Intent(ctx,QuickWidget.class).setAction(action)
-                .setData(Uri.parse("ledger://quick/"+key)).putExtra("snapshot",snapshot);
+                .setData(Uri.parse("ledger://quick/"+book+"/"+key)).putExtra("snapshot",snapshot);
         return PendingIntent.getBroadcast(ctx,0,intent,FLAGS);
     }
 
@@ -41,11 +41,13 @@ public final class QuickWidget extends AppWidgetProvider {
         Intent open=new Intent(ctx,LedgerActivity.class).setAction(MANAGE).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent manage=PendingIntent.getActivity(ctx,2,open,FLAGS);
         boolean hidden=Privacy.maskWidgets(ctx),locked=Privacy.locked(ctx);
-        boolean undo=!locked&&!undoKey.isEmpty()&&SystemClock.elapsedRealtime()<expires;
-        root.setTextViewText(R.id.quick_title,undo?(hidden?"已记一笔":status):"快捷记账");
+        android.database.sqlite.SQLiteDatabase db=Books.get(ctx).getReadableDatabase();
+        String book=Catalog.current(db);
+        boolean undo=book.equals(undoBook)&&!locked&&!undoKey.isEmpty()&&SystemClock.elapsedRealtime()<expires;
+        root.setTextViewText(R.id.quick_title,undo?(hidden?"已记一笔":status):hidden?"快捷记账":Catalog.title(db)+" · 快捷记账");
         root.setTextViewText(R.id.quick_action,undo?"撤销":"管理 ›");
         root.setOnClickPendingIntent(R.id.quick_title,manage);
-        root.setOnClickPendingIntent(R.id.quick_action,undo?command(ctx,UNDO,undoKey,""):manage);
+        root.setOnClickPendingIntent(R.id.quick_action,undo?command(ctx,book,UNDO,undoKey,""):manage);
         root.setOnClickPendingIntent(R.id.quick_empty,manage);
         try{
             JSONArray items=locked?new JSONArray():Books.get(ctx).savedRows(false);
@@ -62,7 +64,7 @@ public final class QuickWidget extends AppWidgetProvider {
                     cell.setImageViewResource(R.id.quick_icon,MonthWidget.icon(name));
                     cell.setTextViewText(R.id.quick_name,hidden||note.isEmpty()?name:note);
                     cell.setTextViewText(R.id.quick_amount,hidden?"••••":sign+BigDecimal.valueOf(item.getLong("cents"),2).toPlainString());
-                    cell.setOnClickPendingIntent(R.id.quick_item,command(ctx,RECORD,item.getString("uid"),item.toString()));
+                    cell.setOnClickPendingIntent(R.id.quick_item,command(ctx,book,RECORD,item.getString("uid"),item.toString()));
                     root.addView(R.id.quick_grid,cell);
                 }
             }
@@ -81,8 +83,10 @@ public final class QuickWidget extends AppWidgetProvider {
         if(intent.getData()==null||Privacy.locked(context))return;
         Context ctx=context.getApplicationContext();
         String key=intent.getData().getLastPathSegment();
+        if(intent.getData().getPathSegments().size()!=2){refresh(ctx);return;}
+        String book=intent.getData().getPathSegments().get(0);
         boolean undo=UNDO.equals(action);
-        if(undo&&(!undoKey.equals(key)||SystemClock.elapsedRealtime()>=expires)){
+        if(undo&&(!book.equals(undoBook)||!undoKey.equals(key)||SystemClock.elapsedRealtime()>=expires)){
             refresh(ctx);
             return;
         }
@@ -91,15 +95,21 @@ public final class QuickWidget extends AppWidgetProvider {
             try{
                 Books books=Books.get(ctx);
                 JSONObject row=null;
-                if(undo){
-                    if(!books.remove(key))throw new IllegalStateException("missing entry");
-                }else{
-                    row=books.quickSave(key,intent.getStringExtra("snapshot"));
-                    if(row==null)throw new IllegalStateException("changed template");
-                }
+                android.database.sqlite.SQLiteDatabase db=books.getWritableDatabase();
+                db.beginTransaction();
+                try{
+                    if(!book.equals(Catalog.current(db)))throw new IllegalStateException("changed book");
+                    if(undo){
+                        if(!books.remove(key))throw new IllegalStateException("missing entry");
+                    }else{
+                        row=books.quickSave(key,intent.getStringExtra("snapshot"));
+                        if(row==null)throw new IllegalStateException("changed template");
+                    }
+                    db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
                 final JSONObject saved=row;
                 main.post(()->{
-                    try{feedback(ctx,saved);}
+                    try{undoBook=book;feedback(ctx,saved);}
                     finally{pending.finish();}
                 });
                 DailyBackup.worker.execute(()->new DailyBackup(ctx).run());

@@ -249,6 +249,7 @@ function templatesPage(header,body){
 }
 
 function openQuickTemplates(){
+    if($('restoreProgress').open)return;
     if(!$('editor').hidden){notice('请先完成当前草稿');return}
     dismissRowMenu();
     document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
@@ -261,8 +262,8 @@ function openQuickTemplates(){
 function refreshLedger(added){
     if(!$('editor').hidden||document.querySelector('dialog[open]')||rowMenu)return;
     if(!topPage())draw();
-    else if(topPage()?.type==='templates'||added>0)renderRoute();
-    if(added>0)notice('周期记账已入账 '+added+' 笔');
+    else if(topPage()?.type==='templates'||(added>0&&topPage()?.type!=='library'))renderRoute();
+    if(added>0)notice('所有账本共自动记入 '+added+' 笔');
 }
 
 function duplicateNotice(row,warning){

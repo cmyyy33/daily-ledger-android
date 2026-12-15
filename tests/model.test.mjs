@@ -112,6 +112,7 @@ test('all frontend asset scripts parse without syntax errors', () => {
         'assets/insights.js',
         'assets/annual.js',
         'assets/journal.js',
+        'assets/library.js',
         'assets/book.js',
     ];
     for (const file of scripts) {
@@ -241,6 +242,34 @@ test('金额遮挡不影响统计，年度报告保留已全额退回的类别',
     assert.equal(vm.runInContext('money(12345)',app),'••••');
     assert.equal(vm.runInContext('numberText(12345)',app),'••••');
     assert.equal(app.totals([{kind:'out',cents:580}]).balance,-580);
+});
+
+test('portfolio includes folded books, net expenses and empty books', () => {
+    const lib=loadScripts(['assets/library.js']);
+    assert.equal(lib.portfolioBalance([]),0);
+    assert.equal(lib.portfolioBalance([
+        {active:true,income:900,expense:1100},
+        {folded:true,income:700,expense:600},
+        {income:0,expense:0}
+    ]),-100);
+});
+
+test('book switch clears stale filters and undo state before restoring the new draft', () => {
+    const ctx=loadScripts(['assets/library.js']);
+    vm.runInContext(`
+        let events=[],pages=[{type:'receipt'}],rows=[1],tab='chart',scale='year',date='',chart={group:'餐饮'},
+            homeScroll=200,searchAll=true,explicitDateFilter=true,selectedRange=['a','b'],searchTimer=55,
+            lastDraft='old',edit={},editorSeed={},category='早餐',kind='in';
+        const $=()=>({classList:{remove(){}},replaceChildren(){}}),show=()=>{},localISO=()=>'2026-01-01',
+            clearTimeout=()=>{},dismissActionNotice=()=>events.push('undo'),dismissRowMenu=()=>{},dismissTip=()=>{};
+        document.querySelectorAll=()=>[];
+        bookTitle=()=>events.push('title');
+        function renderRoute(){ events.push('render') }
+        function resumeDraft(){ events.push('draft') }
+        resetBookState();
+    `,ctx);
+    assert.equal(vm.runInContext("events.join(',')",ctx),'undo,title,render,draft');
+    assert.equal(vm.runInContext("!pages.length&&!rows.length&&!searchAll&&!selectedRange&&!edit&&!lastDraft&&!chart.group&&tab==='detail'&&scale==='month'",ctx),true);
 });
 
 const journal=loadScripts(['assets/model.js','assets/analytics.js','assets/journal.js']);

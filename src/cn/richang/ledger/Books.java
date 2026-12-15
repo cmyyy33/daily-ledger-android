@@ -9,12 +9,13 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 
 final class Books extends SQLiteOpenHelper {
+    private static final String SCOPE=Catalog.SCOPE;
     private static Books shared;
     static synchronized Books get(Context context) {
         if (shared == null) shared = new Books(context.getApplicationContext());
         return shared;
     }
-    private Books(Context context) { super(context, "daily.db", null, 12); }
+    private Books(Context context) { super(context, "daily.db", null, 13); }
     @Override public void onConfigure(SQLiteDatabase db) {
         super.onConfigure(db);
         db.enableWriteAheadLogging();
@@ -76,18 +77,7 @@ final class Books extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE note_history(seq INTEGER PRIMARY KEY, note TEXT NOT NULL UNIQUE)");
     }
     @Override public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents>0), note TEXT NOT NULL, tag TEXT NOT NULL DEFAULT '')");
-        db.execSQL("CREATE INDEX entry_date ON entries(day)");
-        createNoteHistory(db);
-        createCategoryList(db);
-        createTransferSchema(db);
-        createRevision(db);
-        createEditorTables(db);
-        createSortTable(db);
-        createSettingsTable(db);
-        createTools(db);
-        Recurring.create(db);
-        addAdjustments(db);
+        Catalog.schema(db,false);
     }
     private static void addAdjustments(SQLiteDatabase db){
         for(String table:new String[]{"entries","trash"}){
@@ -102,7 +92,7 @@ final class Books extends SQLiteOpenHelper {
         ContentValues values=new ContentValues();
         values.put("refund",refund);
         values.put("reimbursement",reimbursement);
-        return getWritableDatabase().update("entries",values,"uid=? AND kind='out' AND cents>=?",
+        return getWritableDatabase().update("entries",values,SCOPE+" AND uid=? AND kind='out' AND cents>=?",
                 new String[]{uid,Long.toString(refund+reimbursement)})==1;
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
@@ -126,6 +116,7 @@ final class Books extends SQLiteOpenHelper {
         if(oldVersion<10 && newVersion>=10)createTools(db);
         if(oldVersion<11 && newVersion>=11)Recurring.create(db);
         if(oldVersion<12 && newVersion>=12)addAdjustments(db);
+        if(oldVersion<13 && newVersion>=13)Catalog.schema(db,true);
     }
     static String group(String category) {
         switch(category) {
@@ -146,11 +137,12 @@ final class Books extends SQLiteOpenHelper {
         long id = data.optLong("id",0);
         if (id == 0) {
             values.put("created_ms",System.currentTimeMillis());
+            values.put("book_id",Catalog.current(db));
             id=db.insertOrThrow("entries", null, values);
         }
-        else if (db.update("entries", values, "id=? AND uid=? AND refund+reimbursement<=CAST(? AS INTEGER)",
+        else if (db.update("entries", values, SCOPE+" AND id=? AND uid=? AND refund+reimbursement<=CAST(? AS INTEGER)",
                 new String[]{Long.toString(id),data.getString("uid"),Long.toString(kind.equals("in")?0:cents)})!=1) throw new IllegalArgumentException();
-        if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
+        if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(book_id,note) VALUES("+Catalog.ID+",?)",new Object[]{note});
         return id;
     }
     long save(JSONObject data) throws Exception {
@@ -158,7 +150,7 @@ final class Books extends SQLiteOpenHelper {
         db.beginTransaction();
         try{
             long id=writeEntry(db,data);
-            db.execSQL("DELETE FROM editor_draft");
+            db.execSQL("DELETE FROM editor_draft WHERE "+SCOPE);
             db.setTransactionSuccessful();
             return id;
         }finally{db.endTransaction();}
@@ -182,9 +174,9 @@ final class Books extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
     boolean duplicate(long id){
-        String sql="SELECT 1 FROM entries current JOIN entries prior ON prior.day=current.day "+
+        String sql="SELECT 1 FROM entries current JOIN entries prior ON prior.book_id=current.book_id AND prior.day=current.day "+
                 "AND prior.kind=current.kind AND prior.category=current.category AND prior.cents=current.cents "+
-                "WHERE current.id=? AND prior.id<current.id AND current.created_ms>0 AND prior.created_ms>0 "+
+                "WHERE current."+SCOPE+" AND current.id=? AND prior.id<current.id AND current.created_ms>0 AND prior.created_ms>0 "+
                 "AND current.created_ms-prior.created_ms BETWEEN 0 AND 120000 LIMIT 1";
         try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{Long.toString(id)})){
             return c.moveToFirst();
@@ -212,8 +204,9 @@ final class Books extends SQLiteOpenHelper {
             entry.put("created_ms",System.currentTimeMillis());
             String key=java.util.UUID.randomUUID().toString().replace("-","");
             entry.put("uid",key);
+            entry.put("book_id",Catalog.current(db));
             long id=db.insertOrThrow("entries",null,entry);
-            if(!note.isEmpty())db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
+            if(!note.isEmpty())db.execSQL("INSERT OR REPLACE INTO note_history(book_id,note) VALUES("+Catalog.ID+",?)",new Object[]{note});
             template.put("entryUid",key).put("duplicate",duplicate(id));
             db.setTransactionSuccessful();
             return template;
@@ -221,31 +214,31 @@ final class Books extends SQLiteOpenHelper {
     }
 
     void draft(String data){
-        if(data.isEmpty())getWritableDatabase().execSQL("DELETE FROM editor_draft");
-        else getWritableDatabase().execSQL("INSERT OR REPLACE INTO editor_draft(id,data) VALUES(1,?)",new Object[]{data});
+        if(data.isEmpty())getWritableDatabase().execSQL("DELETE FROM editor_draft WHERE "+SCOPE);
+        else getWritableDatabase().execSQL("INSERT OR REPLACE INTO editor_draft(book_id,id,data) VALUES("+Catalog.ID+",1,?)",new Object[]{data});
     }
     String draft(){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM editor_draft WHERE id=1",null)){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM editor_draft WHERE "+SCOPE+" AND id=1",null)){
             return c.moveToFirst()?c.getString(0):"";
         }
     }
     long monthlyBudget(){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT value FROM settings WHERE key='monthly_budget_cents'",null)){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT value FROM settings WHERE "+SCOPE+" AND key='monthly_budget_cents'",null)){
             return c.moveToFirst()?Long.parseLong(c.getString(0)):0L;
         }catch(Exception ignored){return 0L;}
     }
     boolean setMonthlyBudget(long cents){
         if(cents<0 || cents>99999999999L)return false;
         SQLiteDatabase db=getWritableDatabase();
-        if(cents==0)db.delete("settings","key=?",new String[]{"monthly_budget_cents"});
-        else db.execSQL("INSERT OR REPLACE INTO settings(key,value) VALUES('monthly_budget_cents',?)",new Object[]{Long.toString(cents)});
+        if(cents==0)db.delete("settings",SCOPE+" AND key=?",new String[]{"monthly_budget_cents"});
+        else db.execSQL("INSERT OR REPLACE INTO settings(book_id,key,value) VALUES("+Catalog.ID+",'monthly_budget_cents',?)",new Object[]{Long.toString(cents)});
         return true;
     }
     JSONArray byId(long id)throws JSONException{return queryEntries("id=?",new String[]{Long.toString(id)},"");}
     JSONArray recentNotes(String query,int limit) {
         JSONArray result = new JSONArray();
         try (Cursor c=getReadableDatabase().rawQuery(
-                "SELECT note FROM note_history WHERE instr(lower(note),lower(?))>0 ORDER BY seq DESC LIMIT ?",
+                "SELECT note FROM note_history WHERE "+SCOPE+" AND instr(lower(note),lower(?))>0 ORDER BY seq DESC LIMIT ?",
                 new String[]{query,Integer.toString(Math.max(1,limit))})) {
             while(c.moveToNext())result.put(c.getString(0));
         }
@@ -253,7 +246,7 @@ final class Books extends SQLiteOpenHelper {
     }
     boolean removeNote(String note) {
         if (note == null || note.isEmpty()) return false;
-        return getWritableDatabase().delete("note_history", "note=?", new String[]{note}) > 0;
+        return getWritableDatabase().delete("note_history", SCOPE+" AND note=?", new String[]{note}) > 0;
     }
     static void appendSearch(StringBuilder sql, java.util.List<String> args, String search) {
         if (search == null) return;
@@ -289,7 +282,7 @@ final class Books extends SQLiteOpenHelper {
     }
     private JSONArray queryEntries(String condition,String[] baseArgs,String search) throws JSONException {
         JSONArray result = new JSONArray();
-        StringBuilder sql = new StringBuilder("SELECT id, day, kind, category, cents-refund-reimbursement, note, tag, uid,cents,refund,reimbursement FROM entries WHERE ").append(condition);
+        StringBuilder sql = new StringBuilder("SELECT id, day, kind, category, cents-refund-reimbursement, note, tag, uid,cents,refund,reimbursement FROM entries WHERE "+SCOPE+" AND ").append(condition);
         java.util.ArrayList<String> args = new java.util.ArrayList<>(Arrays.asList(baseArgs));
         appendSearch(sql, args, search);
         sql.append(" ORDER BY day DESC,id DESC");
@@ -307,7 +300,7 @@ final class Books extends SQLiteOpenHelper {
     JSONArray monthlyTotals() throws JSONException {
         JSONArray months = new JSONArray();
         String sql = "SELECT substr(day,1,7), SUM(CASE WHEN kind='in' THEN cents ELSE 0 END), "
-                + "SUM(CASE WHEN kind='out' THEN cents-refund-reimbursement ELSE 0 END) FROM entries GROUP BY substr(day,1,7) ORDER BY 1 DESC";
+                + "SUM(CASE WHEN kind='out' THEN cents-refund-reimbursement ELSE 0 END) FROM entries WHERE "+SCOPE+" GROUP BY substr(day,1,7) ORDER BY 1 DESC";
         try (Cursor c = getReadableDatabase().rawQuery(sql, null)) {
             while (c.moveToNext()) months.put(new JSONObject().put("month", c.getString(0))
                     .put("income", c.getLong(1)).put("expense", c.getLong(2)));
@@ -323,7 +316,7 @@ final class Books extends SQLiteOpenHelper {
     JSONArray pins(String kind){return categoryNames("pins",kind);}
     JSONArray order(String kind){
         JSONArray list = new JSONArray();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM category_order WHERE kind=? ORDER BY position ASC, rowid ASC",new String[]{kind})) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM category_order WHERE "+SCOPE+" AND kind=? ORDER BY position ASC, rowid ASC",new String[]{kind})) {
             while(c.moveToNext()) list.put(c.getString(0));
         }
         return list;
@@ -334,12 +327,12 @@ final class Books extends SQLiteOpenHelper {
         db.beginTransaction();
         try{
             boolean found=false;
-            db.delete("category_order","kind=?",new String[]{kind});
+            db.delete("category_order",SCOPE+" AND kind=?",new String[]{kind});
             for(int i=0;i<names.length();i++){
                 String name=names.getString(i);
                 if(name.isEmpty()||name.length()>16)throw new IllegalArgumentException();
                 if(name.equals(moved))found=true;
-                db.execSQL("INSERT OR REPLACE INTO category_order(kind,name,position) VALUES(?,?,?)",new Object[]{kind,name,i});
+                db.execSQL("INSERT OR REPLACE INTO category_order(book_id,kind,name,position) VALUES("+Catalog.ID+",?,?,?)",new Object[]{kind,name,i});
             }
             if(!found)throw new IllegalArgumentException();
             pin(kind,moved,pinned);
@@ -347,25 +340,25 @@ final class Books extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
     void pin(String kind,String name,boolean pinned){
-        if(pinned)getWritableDatabase().execSQL("INSERT OR IGNORE INTO pins(kind,name) VALUES(?,?)",new Object[]{kind,name});
-        else getWritableDatabase().delete("pins","kind=? AND name=?",new String[]{kind,name});
+        if(pinned)getWritableDatabase().execSQL("INSERT OR IGNORE INTO pins(book_id,kind,name) VALUES("+Catalog.ID+",?,?)",new Object[]{kind,name});
+        else getWritableDatabase().delete("pins",SCOPE+" AND kind=? AND name=?",new String[]{kind,name});
     }
     boolean hide(String kind,String name,boolean hide) {
         if (!("in".equals(kind)||"out".equals(kind))||name.isEmpty()||name.length()>16)return false;
         SQLiteDatabase db=getWritableDatabase();
-        if(hide)db.execSQL("INSERT OR IGNORE INTO hidden_categories(kind,name) VALUES(?,?)",new Object[]{kind,name});
+        if(hide)db.execSQL("INSERT OR IGNORE INTO hidden_categories(book_id,kind,name) VALUES("+Catalog.ID+",?,?)",new Object[]{kind,name});
         else if ("out".equals(kind) && "餐饮".equals(name)) {
             // Restoring the parent needs one selectable meal. Keep the user's other hidden meals.
-            db.delete("hidden_categories", "kind='out' AND (name='餐饮' OR (name='早餐' AND " +
-                    "(SELECT COUNT(*) FROM hidden_categories WHERE kind='out' AND name IN ('早餐','午餐','晚餐'))=3))", null);
+            db.delete("hidden_categories", SCOPE+" AND kind='out' AND (name='餐饮' OR (name='早餐' AND " +
+                    "(SELECT COUNT(*) FROM hidden_categories WHERE "+SCOPE+" AND kind='out' AND name IN ('早餐','午餐','晚餐'))=3))", null);
         } else if ("out".equals(kind) && "餐饮".equals(group(name))) {
-            db.delete("hidden_categories","kind='out' AND name IN (?, '餐饮')",new String[]{name});
-        } else db.delete("hidden_categories","kind=? AND name=?",new String[]{kind,name});
+            db.delete("hidden_categories",SCOPE+" AND kind='out' AND name IN (?, '餐饮')",new String[]{name});
+        } else db.delete("hidden_categories",SCOPE+" AND kind=? AND name=?",new String[]{kind,name});
         return true;
     }
     private JSONArray categoryNames(String table,String kind) {
         JSONArray list = new JSONArray();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM "+table+" WHERE kind=? ORDER BY rowid",new String[]{kind})) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT name FROM "+table+" WHERE "+SCOPE+" AND kind=? ORDER BY rowid",new String[]{kind})) {
             while(c.moveToNext()) list.put(c.getString(0));
         }
         return list;
@@ -374,9 +367,9 @@ final class Books extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            db.execSQL("INSERT INTO trash SELECT uid,day,kind,category,cents,note,tag,?,refund,reimbursement FROM entries WHERE uid=?",
+            db.execSQL("INSERT INTO trash SELECT book_id,uid,day,kind,category,cents,note,tag,refund,reimbursement,? FROM entries WHERE "+SCOPE+" AND uid=?",
                     new Object[]{System.currentTimeMillis(),uid});
-            if(db.delete("entries","uid=?",new String[]{uid})!=1)return false;
+            if(db.delete("entries",SCOPE+" AND uid=?",new String[]{uid})!=1)return false;
             db.setTransactionSuccessful();
             return true;
         } finally {db.endTransaction();}
@@ -387,7 +380,7 @@ final class Books extends SQLiteOpenHelper {
         try {
             purgeExpired(db);
             ContentValues values=new ContentValues();
-            try(Cursor c=db.rawQuery("SELECT uid,day,kind,category,cents,note,tag,refund,reimbursement FROM trash WHERE uid=?",new String[]{uid})){
+            try(Cursor c=db.rawQuery("SELECT book_id,uid,day,kind,category,cents,note,tag,refund,reimbursement FROM trash WHERE "+SCOPE+" AND uid=?",new String[]{uid})){
                 if(!c.moveToFirst())return false;
                 android.database.DatabaseUtils.cursorRowToContentValues(c,values);
             }
@@ -400,8 +393,8 @@ final class Books extends SQLiteOpenHelper {
     JSONArray savedRows(boolean bin) throws JSONException {
         SQLiteDatabase db=getWritableDatabase();
         if(bin)purgeExpired(db);
-        String sql=bin?"SELECT uid,kind,category,cents-refund-reimbursement,note,day,deleted_at FROM trash ORDER BY deleted_at DESC":
-                "SELECT uid,kind,category,cents,note FROM templates ORDER BY position,rowid";
+        String sql=bin?"SELECT uid,kind,category,cents-refund-reimbursement,note,day,deleted_at FROM trash WHERE "+SCOPE+" ORDER BY deleted_at DESC":
+                "SELECT uid,kind,category,cents,note FROM templates WHERE "+SCOPE+" ORDER BY position,rowid";
         JSONArray result=new JSONArray();
         try(Cursor c=db.rawQuery(sql,null)){
             while(c.moveToNext()){
@@ -421,25 +414,27 @@ final class Books extends SQLiteOpenHelper {
                 note.length()>300||cents<=0||cents>99999999999L)return false;
         SQLiteDatabase db=getWritableDatabase();
         if(uid.isEmpty()){
-            db.execSQL("INSERT INTO templates SELECT lower(hex(randomblob(16))),?,?,?,?,COALESCE(MAX(position),-1)+1 FROM templates",
+            db.execSQL("INSERT INTO templates SELECT "+Catalog.ID+",lower(hex(randomblob(16))),?,?,?,?,COALESCE(MAX(position),-1)+1 FROM templates WHERE "+SCOPE,
                     new Object[]{kind,category,cents,note});
             return true;
         }
         ContentValues values=new ContentValues();
         values.put("kind",kind);values.put("category",category);values.put("cents",cents);values.put("note",note);
-        return db.update("templates",values,"uid=?",new String[]{uid})==1;
+        return db.update("templates",values,SCOPE+" AND uid=?",new String[]{uid})==1;
     }
     boolean sortTemplates(JSONArray ids) throws JSONException {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            if(android.database.DatabaseUtils.queryNumEntries(db,"templates")!=ids.length())return false;
+            try(Cursor count=db.rawQuery("SELECT COUNT(*) FROM templates WHERE "+SCOPE,null)){
+                if(!count.moveToFirst()||count.getLong(0)!=ids.length())return false;
+            }
             java.util.Set<String> seen=new java.util.HashSet<>();
             for(int i=0;i<ids.length();i++){
                 String uid=ids.getString(i);
                 ContentValues values=new ContentValues();
                 values.put("position",i);
-                if(!seen.add(uid)||db.update("templates",values,"uid=?",new String[]{uid})!=1)return false;
+                if(!seen.add(uid)||db.update("templates",values,SCOPE+" AND uid=?",new String[]{uid})!=1)return false;
             }
             db.setTransactionSuccessful();
             return true;
@@ -447,7 +442,7 @@ final class Books extends SQLiteOpenHelper {
     }
     JSONObject limits() throws JSONException {
         JSONObject result=new JSONObject();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT substr(key,7),CAST(value AS INTEGER) FROM settings WHERE key GLOB 'limit:*'",null)){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT substr(key,7),CAST(value AS INTEGER) FROM settings WHERE "+SCOPE+" AND key GLOB 'limit:*'",null)){
             while(c.moveToNext())if(c.getLong(1)>0)result.put(c.getString(0),c.getLong(1));
         }
         return result;
@@ -456,8 +451,8 @@ final class Books extends SQLiteOpenHelper {
         if(name.isEmpty()||name.length()>16||cents<0||cents>99999999999L)return false;
         String key="limit:"+group(name);
         SQLiteDatabase db=getWritableDatabase();
-        if(cents==0)db.delete("settings","key=?",new String[]{key});
-        else db.execSQL("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",new Object[]{key,Long.toString(cents)});
+        if(cents==0)db.delete("settings",SCOPE+" AND key=?",new String[]{key});
+        else db.execSQL("INSERT OR REPLACE INTO settings(book_id,key,value) VALUES("+Catalog.ID+",?,?)",new Object[]{key,Long.toString(cents)});
         return true;
     }
     boolean changeCategory(String kind,String from,String to) {
@@ -467,28 +462,28 @@ final class Books extends SQLiteOpenHelper {
         try {
             if (!to.isEmpty()) {
                 ContentValues values=new ContentValues();
-                values.put("kind",kind); values.put("name",to);
+                values.put("book_id",Catalog.current(db));values.put("kind",kind); values.put("name",to);
                 db.insertOrThrow("category_list",null,values);
             }
             if (!from.isEmpty()) {
                 String[] key={kind,from};
-                if(db.delete("category_list","kind=? AND name=?",key)!=1)return false;
+                if(db.delete("category_list",SCOPE+" AND kind=? AND name=?",key)!=1)return false;
                 if(!to.isEmpty()) {
                     ContentValues values=new ContentValues();
                     values.put("category",to);
-                    db.update("entries",values,"kind=? AND category=?",key);
-                    db.update("templates",values,"kind=? AND category=?",key);
-                    db.update("recurring",values,"kind=? AND category=?",key);
-                    db.update("trash",values,"kind=? AND category=?",key);
-                    if("out".equals(kind))db.execSQL("UPDATE OR REPLACE settings SET key=? WHERE key=?",
+                    db.update("entries",values,SCOPE+" AND kind=? AND category=?",key);
+                    db.update("templates",values,SCOPE+" AND kind=? AND category=?",key);
+                    db.update("recurring",values,SCOPE+" AND kind=? AND category=?",key);
+                    db.update("trash",values,SCOPE+" AND kind=? AND category=?",key);
+                    if("out".equals(kind))db.execSQL("UPDATE OR REPLACE settings SET key=? WHERE "+SCOPE+" AND key=?",
                             new Object[]{"limit:"+to,"limit:"+from});
-                    db.execSQL("UPDATE OR IGNORE pins SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
-                    db.execSQL("UPDATE OR IGNORE category_order SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
-                    db.execSQL("UPDATE OR IGNORE hidden_categories SET name=? WHERE kind=? AND name=?",new Object[]{to,kind,from});
+                    db.execSQL("UPDATE OR IGNORE pins SET name=? WHERE "+SCOPE+" AND kind=? AND name=?",new Object[]{to,kind,from});
+                    db.execSQL("UPDATE OR IGNORE category_order SET name=? WHERE "+SCOPE+" AND kind=? AND name=?",new Object[]{to,kind,from});
+                    db.execSQL("UPDATE OR IGNORE hidden_categories SET name=? WHERE "+SCOPE+" AND kind=? AND name=?",new Object[]{to,kind,from});
                 }
-                db.delete("pins","kind=? AND name=?",key);
-                db.delete("category_order","kind=? AND name=?",key);
-                db.delete("hidden_categories","kind=? AND name=?",key);
+                db.delete("pins",SCOPE+" AND kind=? AND name=?",key);
+                db.delete("category_order",SCOPE+" AND kind=? AND name=?",key);
+                db.delete("hidden_categories",SCOPE+" AND kind=? AND name=?",key);
             }
             db.setTransactionSuccessful();
             return true;

@@ -119,7 +119,7 @@ function scheduleSearch(){
     clearTimeout(searchTimer);
     searchTimer=setTimeout(drawRecords,180);
 }
-function startNew(){if(!$('editor').hidden)return;dismissRowMenu();document.querySelectorAll('dialog[open]').forEach(d=>d.close());openEditor(null)}
+function startNew(){if($('restoreProgress').open||!$('editor').hidden)return;dismissRowMenu();document.querySelectorAll('dialog[open]').forEach(d=>d.close());openEditor(null)}
 function openEditor(row,repeat=false,draft=null) {
     dismissActionNotice();
     if(!$('home').hidden&&!topPage()&&!draft)homeScroll=window.scrollY;
@@ -319,6 +319,8 @@ function save(){
     }catch(e){cue('alert');$('formError').textContent=e.message;$('formError').scrollIntoView({block:'nearest'})}
 }
 function handleBack(){
+    if($('restoreProgress').open)return true;
+    if(topPage()?.type==='library'&&topPage().form){topPage().form=null;renderRoute();return true}
     if(dismissRowMenu())return true;
     for(const id of ['privacyDialog','adjustDialog','templateDialog','confirmReplace','budgetDialog','filterCalendar','categoryForm','categoryShelf','backupLibrary','filesPanel'])if($(id).open){$(id).close();return true}
     if($('dateSheet').open){$('dateSheet').close();return true}
@@ -389,8 +391,8 @@ function updateRestoreMode(mode){
     restoreMode=mode;
     for(const b of $('restoreMode').children)b.classList.toggle('on',b.dataset.mode===mode);
     $('restoreHint').textContent=mode==='replace'
-        ?'清空本机现有账目并完全还原所选备份（用于回滚误操作或换机）。'
-        :'保留本机现有账目，仅补入备份中缺少的记录。';
+        ?'多账本备份将覆盖所有账本，旧版单账本备份仅覆盖当前账本。'
+        :'按账本编号补入缺少的记录，同名不同编号会分开保存。旧版单账本备份导入当前账本。';
     $('restoreHint').classList.toggle('warn',mode==='replace');
 }
 $('restoreMode').onclick=e=>{if(e.target.dataset.mode)updateRestoreMode(e.target.dataset.mode)};
@@ -434,7 +436,7 @@ function showBackupLibrary(list){
 }
 $('filesLink').onclick=()=>{
     const bounds=activeBounds();
-    $('reportScope').textContent=(bounds[0]?bounds.join(' 至 '):'全部时间')+' · '+$('count').textContent;
+    $('reportScope').textContent=$('bookName').textContent+' · '+(bounds[0]?bounds.join(' 至 '):'全部时间')+' · '+$('count').textContent;
     refreshBackupStatus();
     $('filesPanel').showModal();
     requestBackupCheck();
@@ -521,6 +523,9 @@ document.addEventListener('visibilitychange',()=>{
     else refreshDay();
 });
 setInterval(()=>{if(!document.hidden)refreshDay()},60000);
+$('bookLink').onclick=openLibrary;
+$('restoreProgress').oncancel=e=>e.preventDefault();
+bookTitle();
 syncPrivacy();
 draw();
 resumeDraft();

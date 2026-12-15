@@ -45,7 +45,7 @@ function annualPage(page,header,body){
     header.append(select);
 
     const hero=el('div','billCard yearHero');
-    hero.append(el('small','',year+' 年结余  ·  截至 '+bounds.current[1].slice(5).replace('-','/')),
+    hero.append(el('small','reportBook',Ledger.bookTitle?.()||'日常账本'),el('small','',year+' 年结余  ·  截至 '+bounds.current[1].slice(5).replace('-','/')),
         el('strong','',money(current.balance)));
     const foot=el('div','cardFoot');
     foot.append(el('span','',current.days+' 天有记录  ·  '+current.count+' 笔'),

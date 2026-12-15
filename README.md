@@ -1,16 +1,16 @@
 # 日常账本
 
-一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 1.19，支持 Android 8.0 及以上，安装包轻量小巧。
+一款供个人使用的极简安卓离线记账应用，账目完全保存在手机本地。当前版本为 2.0，支持 Android 8.0 及以上，安装包轻量小巧。
 
 ## 下载与安装
 
-[下载 v1.19 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.19/daily-ledger-v1.19.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v1.19/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
+[下载 v2.0 安卓安装包](https://github.com/cmyyy33/daily-ledger-android/releases/download/v2.0/daily-ledger-v2.0.apk) · [校验文件](https://github.com/cmyyy33/daily-ledger-android/releases/download/v2.0/SHA256SUMS.txt) · [所有版本](https://github.com/cmyyy33/daily-ledger-android/releases)
 
 在安卓手机上打开 APK 即可安装。已安装原签名版本的用户可直接覆盖更新。
 
-## v1.19 更新
+## v2.0 更新
 
-新增本地规则版随手记。输入多笔收支，逐笔核对和修改后再统一入账。支出图表新增消费时光机、单笔和单日排行榜、常用备注排行，以及区分工作日和周末的月底预测。年度报告支持预览并导出 1080 × 1920 PNG 海报到 Download/日常账本。沿用原签名与备份格式，可直接覆盖更新。
+新增多账本和本月总览。点明细页顶部的账本名可新建、切换、改名或折叠。各账本独立管理预算、分类、模板、周期规则和年度报告，两个桌面小部件跟随当前账本。更新浅色与深色界面。沿用原签名，建议先备份再覆盖安装，旧数据自动归入「日常账本」。新版 .ledger 备份包含全部账本，兼容导入第 1 至 7 版备份，旧版应用无法读取新版备份。
 
 ## 功能
 

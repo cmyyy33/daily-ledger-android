@@ -359,6 +359,14 @@ $('nextPeriod').onclick=()=>stepPeriod(1);
 $('budgetBar').onclick=()=>pushPage({type:'budgets',month:period()});
 $('templatesLink').onclick=()=>pushPage({type:'templates'});
 $('trashLink').onclick=()=>pushPage({type:'trash'});
+$('jotLink').onclick=()=>amountsHidden?notice('请先关闭金额隐藏，方便核对每笔金额'):pushPage({type:'jot'});
+$('rewindLink').onclick=()=>{
+    const target=chart.point?.length===10?chart.point:(chart.linked&&selectedRange?selectedRange[0]:localISO());
+    pushPage({type:'rewind',day:target>localISO()||target<'1001-01-01'?localISO():target});
+};
+$('leadersLink').onclick=()=>pushPage({type:'leaders',group:chart.group,
+    bounds:chart.linked?detailBounds():interval(chart.unit,chart.anchor),search:chart.linked?$('search').value.trim():''});
+$('forecastLink').onclick=()=>pushPage({type:'forecast'});
 $('heatLink').onclick=()=>openInsight('heat');
 $('mealLink').onclick=()=>openInsight('food');
 $('searchLink').onclick=()=>{

@@ -110,6 +110,8 @@ test('all frontend asset scripts parse without syntax errors', () => {
         'assets/category-drag.js',
         'assets/tools.js',
         'assets/insights.js',
+        'assets/annual.js',
+        'assets/journal.js',
         'assets/book.js',
     ];
     for (const file of scripts) {
@@ -239,4 +241,39 @@ test('金额遮挡不影响统计，年度报告保留已全额退回的类别',
     assert.equal(vm.runInContext('money(12345)',app),'••••');
     assert.equal(vm.runInContext('numberText(12345)',app),'••••');
     assert.equal(app.totals([{kind:'out',cents:580}]).balance,-580);
+});
+
+const journal=loadScripts(['assets/model.js','assets/analytics.js','assets/journal.js']);
+test('随手记按短句分笔并保留日期、金额和方向',()=>{
+    const list=journal.parseJots('昨天早饭8，午饭18.5 晚餐20；地铁3\n工资6,000元','2026-01-01');
+    assert.deepEqual(Array.from(list,r=>[r.category,r.kind,r.amount]),[
+        ['早餐','out','8'],['午餐','out','18.5'],['晚餐','out','20'],['交通','out','3'],['工资','in','6000']]);
+    assert.equal(list[0].day,'2025-12-31');
+    assert.equal(list[1].day,'2026-01-01');
+    assert.equal(journal.parseJots('食堂 12','2024-01-01',17,0)[0].category,'晚餐');
+    assert.equal(journal.parseJots('收红包100')[0].kind,'in');
+    assert.equal(journal.parseJots('发红包100')[0].kind,'out');
+});
+test('没有可靠金额时保持待核对，不把数量当成金额',()=>{
+    for(const raw of ['咖啡','花了1.231','买3个','报销100','退款200','2月30日地铁3','打车12+5']){
+        assert.equal(journal.parseJots(raw,'2026-12-15')[0].amount,'',raw);
+    }
+    assert.equal(journal.parseJots('2月30日地铁3','2026-12-15')[0].day,'');
+    assert.equal(journal.parseJots('买了2杯奶茶20元')[0].amount,'20');
+    assert.equal(journal.parseJots('地铁3，500元工资').length,2);
+    assert.equal(journal.parseJots('2024-02-29 打车30元')[0].day,'2024-02-29');
+});
+test('时光机正确处理月末、跨年和闰日',()=>{
+    assert.equal(journal.memoryDates('2024-02-29')[3][1],'2023-02-28');
+    assert.equal(journal.memoryDates('2024-03-31')[2][1],'2024-02-29');
+    assert.equal(journal.memoryDates('2026-01-01')[1][1],'2025-12-25');
+});
+test('加权预测包含零支出日，跳过收入与已录入的未来日期',()=>{
+    const row=(n,cents,kind='out')=>({day:'2024-01-'+String(n).padStart(2,'0'),cents,kind});
+    const f=journal.spendingForecast([row(1,500),row(6,400),row(10,600),row(4,900,'in')],'2024-01-07');
+    assert.deepEqual([...f.averages],[100,200]);
+    assert.equal(f.estimate,900+600+17*100+6*200);
+    assert.equal(journal.spendingForecast([row(1,100)],'2024-01-01').estimate,3100);
+    assert.equal(journal.spendingForecast([row(1,100)],'2024-01-31').estimate,100);
+    assert.equal(journal.spendingForecast([],'2024-02-29').estimate,0);
 });

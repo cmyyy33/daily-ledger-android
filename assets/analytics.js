@@ -177,7 +177,7 @@ function dismissTip(keepPoint=false){
     if(!activePlotTip)return false;
     activePlotTip.marker.remove();activePlotTip.tip.remove();activePlotTip=null;return true;
 }
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('.linePlot'))dismissTip()},true);
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.linePlot,#rewindLink'))dismissTip()},true);
 function rankRow(name,icon,cents,total,action,day,largest=total){
     const row=el(action?'button':'div','rankRow'),body=el('div','rankBody'),line=el('div','rankLine');
     const pct=total?100*cents/total:0;

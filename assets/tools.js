@@ -109,11 +109,9 @@ function budgetsPage(page,header,body){
     summary.append(limitRow(null,limit,spent));
     if(daily){
         summary.append(el('div','dailySummary','每日可用 ¥'+money(daily.cents)+' · 含今天剩 '+daily.days+' 天'));
-        const today=localISO(),elapsed=Number(today.slice(8));
-        const paid=totals(all.filter(r=>r.day<=today)).expense;
-        const projected=limit-spent-Math.round(paid*(daily.days-1)/elapsed);
-        summary.append(el('p','toolHint','按本月日均支出估算，月底预算'+
-            (projected>=0?'可余':'将超出')+' ¥'+money(Math.abs(projected))));
+        const projected=limit-spendingForecast(all,localISO()).estimate;
+        summary.append(action('月底预算'+(projected>=0?'预计可余':'预计超出')+' ¥'+money(Math.abs(projected))+' · 查看预测 ›',
+            ()=>topPage()&&pages[pages.length-2]?.type==='forecast'?popPage():pushPage({type:'forecast'}),'toolHint'));
     }
     const amounts=new Map(Object.entries(JSON.parse(Ledger.limits())));
     const categories=section(body,'分类预算');

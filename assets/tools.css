@@ -27,15 +27,15 @@ html {
 }
 #explore button {flex:1;text-align:left}
 #explore span {float:right}
-#subpage:is(.templates,.trash,.food,.heat,.budgets) {background:var(--tool-bg)}
-:is(.templates,.trash,.food,.heat,.budgets) .subBody {padding:6px 12px}
-:is(.templates,.trash,.food,.heat,.budgets) .reportCard {
+#subpage:is(.templates,.trash,.food,.heat,.budgets,.jot,.rewind,.leaders,.leadersDetail,.forecast,.poster) {background:var(--tool-bg)}
+:is(.templates,.trash,.food,.heat,.budgets,.jot,.rewind,.leaders,.leadersDetail,.forecast,.poster) .subBody {padding:6px 12px}
+:is(.templates,.trash,.food,.heat,.budgets,.jot,.rewind,.leaders,.leadersDetail,.forecast,.poster) .reportCard {
     padding:16px;
     background:var(--tool-card);
     border-radius:18px;
     margin:8px 0 12px;
 }
-:is(.templates,.trash,.food,.heat,.budgets) .subHeader {background:var(--tool-card)}
+:is(.templates,.trash,.food,.heat,.budgets,.jot,.rewind,.leaders,.leadersDetail,.forecast,.poster) .subHeader {background:var(--tool-card)}
 .heat .subHeader .segment {position:absolute;right:12px}
 .heat .subHeader .segment button {padding:6px 11px}
 .toolButton {width:100%}
@@ -189,3 +189,33 @@ html {
 .receiptActions button {padding:16px 4px;font-size:14px}
 .masked :is(#expression,#templateAmount,#budgetInput,.fx input) {-webkit-text-security:disc}
 .masked #fxResult {visibility:hidden}
+#explore {display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#explore[hidden] {display:none}
+#forecastLink {grid-column:1/-1}
+#jotLink {color:#342803;background:var(--yellow);border-radius:20px;padding:8px 13px;font-weight:550;font-size:14px}
+.listTools {gap:5px;flex-wrap:wrap}
+.jot textarea,.jot input,.jot select,.rewind input {width:100%;min-width:0;font:inherit;background:var(--tool-bg);border:0;border-radius:12px;color:inherit;padding:11px;font-size:14px}
+.jot textarea {min-height:110px;resize:vertical;font-size:16px;line-height:1.6;user-select:text;-webkit-user-select:text}
+.jot .toolButton {margin:12px 0 0;background:var(--yellow);color:#302309;min-height:46px}
+.jot .yearHead strong,.memoryCard span,.leadersDetail h2 {overflow-wrap:anywhere}
+.jot .yearHead button {flex-shrink:0;color:var(--tool-warn);padding:6px 0 6px 12px}
+.jotFields {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:9px;margin:10px 0}
+.jotFields .note {grid-column:1/-1}
+.jotError {display:block;color:var(--tool-warn);font-size:13px}
+.jotError:empty {display:none}
+.rewind .monthNav {margin:0}
+.rewind input {width:63%}
+.memoryCard {padding:17px;margin:6px 0;background:var(--tool-card);border-radius:18px;text-align:left;width:100%}
+.memoryCard:first-of-type {background:var(--tool-accent);color:var(--tool-label)}
+.memoryCard .yearHead {gap:8px;font-size:14px;line-height:1.9}
+.memoryCard strong {display:block;font-size:22px;margin:9px 0 12px;overflow-wrap:anywhere}
+.memoryCard small {font-size:12px}
+.topList .segment {margin:16px 0}
+.topList .segment button {flex:1;padding:9px 1px}
+.topList .reportRow {display:flex;gap:10px}
+.topList .rowAmount {margin-left:auto}
+.topList .reportRow div {min-width:0}
+.forecast .metric {margin-top:12px}
+.forecast .yearHero {margin:8px 0 12px}
+.poster canvas {display:block;width:100%;max-width:390px;margin:10px auto;border-radius:16px}
+.poster button.toolButton {margin:12px 0 25px;background:var(--yellow);color:#302309}

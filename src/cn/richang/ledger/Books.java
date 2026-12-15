@@ -133,7 +133,7 @@ final class Books extends SQLiteOpenHelper {
             default: return category;
         }
     }
-    long save(JSONObject data) throws Exception {
+    private long writeEntry(SQLiteDatabase db,JSONObject data) throws Exception {
         String day = data.getString("day");
         if (!LocalDate.parse(day).toString().equals(day) || day.length()!=10) throw new IllegalArgumentException();
         String kind = data.getString("kind"), category = data.getString("category").trim(), note = data.getString("note").trim();
@@ -144,22 +144,42 @@ final class Books extends SQLiteOpenHelper {
         values.put("day",day); values.put("kind",kind); values.put("category",category);
         values.put("cents",cents); values.put("note",note);
         long id = data.optLong("id",0);
-        SQLiteDatabase db = getWritableDatabase();
+        if (id == 0) {
+            values.put("created_ms",System.currentTimeMillis());
+            id=db.insertOrThrow("entries", null, values);
+        }
+        else if (db.update("entries", values, "id=? AND uid=? AND refund+reimbursement<=CAST(? AS INTEGER)",
+                new String[]{Long.toString(id),data.getString("uid"),Long.toString(kind.equals("in")?0:cents)})!=1) throw new IllegalArgumentException();
+        if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
+        return id;
+    }
+    long save(JSONObject data) throws Exception {
+        SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
-        try {
-            if (id == 0) {
-                values.put("created_ms",System.currentTimeMillis());
-                id=db.insertOrThrow("entries", null, values);
-            }
-            else if (db.update("entries", values, "id=? AND uid=? AND refund+reimbursement<=CAST(? AS INTEGER)",
-                    new String[]{Long.toString(id),data.getString("uid"),Long.toString(kind.equals("in")?0:cents)})!=1) throw new IllegalArgumentException();
-            if (!note.isEmpty()) db.execSQL("INSERT OR REPLACE INTO note_history(note) VALUES(?)",new Object[]{note});
+        try{
+            long id=writeEntry(db,data);
             db.execSQL("DELETE FROM editor_draft");
             db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
-        return id;
+            return id;
+        }finally{db.endTransaction();}
+    }
+
+    // A confirmed batch is insert-only and must never discard a keypad draft.
+    int saveBatch(JSONArray items) throws Exception {
+        if(items.length()<1||items.length()>20)throw new IllegalArgumentException();
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            boolean repeated=false;
+            for(int i=0;i<items.length();i++){
+                JSONObject item=items.getJSONObject(i);
+                if(item.has("id"))throw new IllegalArgumentException();
+                long id=writeEntry(db,item);
+                if(duplicate(id))repeated=true;
+            }
+            db.setTransactionSuccessful();
+            return repeated?2:1;
+        }finally{db.endTransaction();}
     }
     boolean duplicate(long id){
         String sql="SELECT 1 FROM entries current JOIN entries prior ON prior.day=current.day "+

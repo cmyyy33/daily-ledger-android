@@ -34,6 +34,31 @@ public class LedgerActivity extends Activity {
     private DailyBackup daily;
     private LedgerFiles files;
     private Bundle pendingStorage;
+    private String posterData,posterYear;
+    private void savePoster(String year,String encoded){
+        if(Privacy.masked(this)||privacy.closed()||!year.matches("[1-9][0-9]{3}")||encoded.length()>5000000){
+            evaluate("posterDone(false)");return;
+        }
+        if(Build.VERSION.SDK_INT<29&&checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
+            posterData=encoded;posterYear=year;
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},843);
+            return;
+        }
+        fileWorker.execute(()->{
+            File temp=null;
+            try{
+                byte[] png=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP);
+                if(png.length<24||java.nio.ByteBuffer.wrap(png).getLong()!=0x89504e470d0a1a0aL)
+                    throw new IOException("PNG");
+                temp=File.createTempFile("poster-",".tmp",getCacheDir());
+                try(OutputStream out=new FileOutputStream(temp)){out.write(png);}
+                LedgerFiles.Saved saved=files.publish(temp,LedgerFiles.name(year+"年度账单",".png"),"image/png",null);
+                message("已保存到 "+LedgerFiles.FOLDER+saved.name);
+                evaluate("posterDone(true)");
+            }catch(Exception e){message("海报保存失败，请检查下载目录和存储空间");evaluate("posterDone(false)");}
+            finally{if(temp!=null)temp.delete();}
+        });
+    }
     private volatile Uri lastExportUri;
     private volatile String lastExportMime, lastExportName;
     @Override public void onCreate(Bundle state) {
@@ -249,6 +274,13 @@ public class LedgerActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==843){
+            String data=posterData;
+            posterData=null;
+            if(data!=null&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)savePoster(posterYear,data);
+            else {message("未保存，请允许访问下载目录");evaluate("posterDone(false)");}
+            return;
+        }
         if(code==842){
             if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)checkRecurring();
             else {message("未获通知权限，周期记账仍正常执行");checkRecurring();}
@@ -438,6 +470,17 @@ public class LedgerActivity extends Activity {
                 }
                 return ok;
             }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public void poster(String year,String encoded){
+            runOnUiThread(()->savePoster(year,encoded));
+        }
+        @JavascriptInterface public int saveBatch(String json){
+            try{
+                int result=Books.get(LedgerActivity.this).saveBatch(new JSONArray(json));
+                queueBackup();
+                runOnUiThread(()->MonthWidget.refresh(LedgerActivity.this));
+                return result;
+            }catch(Exception e){return 0;}
         }
         @JavascriptInterface public long save(String json){
             long id;

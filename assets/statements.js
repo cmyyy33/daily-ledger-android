@@ -31,6 +31,11 @@ function renderRoute(){
         if(page.type==='food')foodPage(page,header,body);
         if(page.type==='fx')exchangePage(page,header,body);
         if(page.type==='receipt')receiptPage(page.row,header,body);
+        if(page.type==='jot')jotPage(page,header,body);
+        if(page.type==='poster')posterPage(page,header,body);
+        if(page.type==='rewind')rewindPage(page,header,body);
+        if(page.type==='forecast')forecastPage(page,header,body);
+        if(page.type==='leaders'||page.type==='leadersDetail')leaderboard(page,header,body);
         if(page.type==='annual')annualPage(page,header,body);
         if(page.type==='bills')billIndex(page,header,body);
         if(page.type==='month')monthReport(page.month,header,body);

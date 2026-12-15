@@ -50,6 +50,10 @@ function annualPage(page,header,body){
     const foot=el('div','cardFoot');
     foot.append(el('span','',current.days+' 天有记录  ·  '+current.count+' 笔'),
         el('span','','结余率 '+current.rate));
+    if(current.count)hero.prepend(action('生成海报 ›',()=>{
+        if(amountsHidden){notice('请先关闭金额隐藏，再生成含金额的海报');return}
+        pushPage({type:'poster',year,end:bounds.current[1],data:current});
+    },'yearLink'));
     hero.append(foot);body.append(hero);
     if(!current.count&&!prior.count){
         body.append(el('p','empty','这一年和去年同期都没有账目'));return;
